@@ -3,7 +3,7 @@ Verilator 5.054, g++ 12.2.0, FFmpeg 5.1.9
 make demo VERILATOR=verilator-cli
 480 PPM frames, 240x160 RGB565 readback, 80 frames per scene, 20 fps playback
 real 2m54s for six scenes with three parallel jobs on two cores
-sha256sum frames/*.ppm | sha256sum
+(cd frames && sha256sum *.ppm | sha256sum)
 7f80ca6862af35a7db11ff76ea58ebaaa375ef518b987bc2a5d8b90aa9c4882b  -
 python3 reel.py -> Dash-GPU-v0.6.mp4 (1440x810 H.264; viewport is a 4x
 nearest upscale with labels outside it)
