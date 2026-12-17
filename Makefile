@@ -38,3 +38,9 @@ rust-compare: rust-test
 	DASH_COMPARE_FRAMES=obj_rust/cpp.rgb565 $(MAKE) test
 	cmp obj_rust/cpp.rgb565 obj_rust/rust.rgb565
 	sha256sum obj_rust/*.rgb565
+
+.PHONY: demo
+demo:
+	mkdir -p frames
+	$(VERILATOR) $(FLAGS) --Mdir obj_demo --top-module gpu gpu.sv raster.sv frame.cpp -CFLAGS "-DDASH_DEMO"
+	seq 0 5 | xargs -P 3 -n 1 ./obj_demo/Vgpu
