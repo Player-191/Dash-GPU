@@ -18,8 +18,15 @@
   post-route internal clock estimate of 26.10 MHz (PASS at 25 MHz; placement
   estimate was 24.31 MHz). Critical path is the bilinear/shading SHADE
   arithmetic. [Route summary](evidence/v0.7/route.txt)
+- Added three large-workload demos (`make demo7`, scenes 6-8): a
+  4,608-triangle textured torus, a 20-layer overdraw scene (19 farther
+  layers rejected by early depth), and nine animated textured cubes.
+  [Demo evidence](evidence/v0.7/demos.txt)
+- Extended the benchmark with small textured-triangle batches: at the
+  26.10 MHz post-route clock, 435k tris/s untextured/nearest and 342k
+  tris/s bilinear; bilinear fill is 2.34 M covered px/s.
 - Still open for v0.7: parallel raster/fragment units, command queue,
-  texture cache, burst memory interface, large-scene demos.
+  texture cache, burst memory interface.
 
 ## v0.6 simulation · [Texture mapping and 16-bit memory architecture](https://github.com/Player-191/Dash-GPU/commit/823aaf4edcdc79c0ba346d8944d82044092ad120)
 

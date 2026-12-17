@@ -104,5 +104,15 @@ int main(){
   printf("bilinear depth-failed over nearer quad: cycles=%ld (%.2f cyc/px)\n",c5,(double)c5/px);
   printf("untextured alpha blend: cycles=%ld (%.3f cyc/px)\n",c6,(double)c6/px);
   printf("1000 small 4x4 right tris: cycles=%ld px=%d cyc/px=%.2f per-tri=%.1f\n",cs,ntri*8,(double)cs/(ntri*8),(double)cs/ntri);
+  // 1000 small nearest and bilinear textured triangles (32x32 texture, w=2)
+  for(int mode=0;mode<2;mode++){
+    defaults(); tex_setup(0,5,mode,uw,vw,iw);
+    long ct=0;
+    for(int i=0;i<ntri;i++){
+      int x=10+(i*7)%200, y=10+(i*11)%130;
+      ct+=tri(0,x,y,x+4,y,x+4,y+4);
+    }
+    printf("1000 small 4x4 %s tris: cycles=%ld per-tri=%.1f\n",mode?"bilinear":"nearest",ct,(double)ct/ntri);
+  }
   return 0;
 }

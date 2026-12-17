@@ -12,3 +12,11 @@ second bilinear (same rect): cycles=268030
 bilinear depth-failed over nearer quad: cycles=65831 (2.74 cyc/px)
 untextured alpha blend: cycles=48087 (2.004 cyc/px)
 1000 small 4x4 right tris: cycles=60000 px=8000 cyc/px=7.50 per-tri=60.0
+1000 small 4x4 nearest tris: cycles=60000 per-tri=60.0
+1000 small 4x4 bilinear tris: cycles=76206 per-tri=76.2
+
+Derived at the 26.10 MHz post-route clock (evidence/v0.7/route.txt):
+  untextured / nearest: 1 candidate per clock, 0.5 covered px per clock for this bbox
+  bilinear passing: 26.1e6 / 11.17 = 2.34 M covered px/s, 4 texel reads per px = 9.3M reads/s
+  bilinear depth-failed: 26.1e6 / 2.74 = 9.5 M covered px/s
+  small triangles: 26.1e6 / 60 = 435k tris/s untextured/nearest; 26.1e6 / 76.2 = 342k tris/s bilinear

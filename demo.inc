@@ -6,6 +6,7 @@
 // ---------- small 3D toolkit ----------
 struct V3d { double x,y,z; };
 static V3d vmul(V3d a,double s){return {a.x*s,a.y*s,a.z*s};}
+static V3d vsub(V3d a,V3d b){return {a.x-b.x,a.y-b.y,a.z-b.z};}
 static double vdot(V3d a,V3d b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 static V3d vcross(V3d a,V3d b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
 static V3d vnorm(V3d a){double l=sqrt(vdot(a,a)); if(l<1e-12)l=1; return {a.x/l,a.y/l,a.z/l};}
@@ -496,6 +497,69 @@ static void sc_checker(double t){
   box(cube2,0,0,0,0.45,0.45,0.45,B_BRICK32,32,1);
 }
 
+// ---------- scene 6: textured torus, 4,608 triangles ----------
+static void sc_torus(double t){
+  wipe(0x0a1020);
+  M3 cam=m_mul(m_trans(0,0.16,5.6),m_rotx(-0.36));
+  quad3(cam,{-4,-1.35,1.6},{4,-1.35,1.6},{26,-1.35,28},{-26,-1.35,28},{0,1,0},B_CHK64,64,0,224,224,0,1);
+  const int NU=96,NV=24;
+  const double R=1.25, r=0.46;
+  auto tor=[&](int i,int j)->V3d{
+    double a=6.283185307179586*i/NU, b=6.283185307179586*j/NV;
+    double x=(R+r*cos(b))*cos(a), z=(R+r*cos(b))*sin(a), y=r*sin(b);
+    double c=cos(t), s=sin(t);
+    return {x*c+z*s, y, z*c-x*s};
+  };
+  for(int i=0;i<NU;i++)for(int j=0;j<NV;j++){
+    V3d p0=tor(i,j),p1=tor(i+1,j),p2=tor(i+1,j+1),p3=tor(i,j+1);
+    V3d n=vcross(vsub(p1,p0),vsub(p3,p0));
+    if(vdot(m_dir(cam,vnorm(n)),LDIR)<0) n=vmul(n,-1.0);
+    double u0=128.0*i/NU,u1=128.0*(i+1)/NU,v0=64.0*j/NV,v1=64.0*(j+1)/NV;
+    quad3(cam,p0,p1,p2,p3,n,B_STRIPE32,32,u0,v0,u1,v1,1);
+  }
+}
+
+// ---------- scene 7: high-overdraw depth rejection ----------
+static void sc_overdraw(double t){
+  wipe(0x0a1226);
+  // nearest layer is drawn first, then 19 farther textured layers are
+  // rejected by the early depth test without any texel fetch.
+  auto layer=[&](int z,int cx,int cy,int hw,int hh,int base,int bil){
+    double c=cos(0.05*sin(t)), s=sin(0.05*sin(t));
+    auto rot=[&](double x,double y,double u,double v){
+      double rx=x*c-y*s, ry=x*s+y*c;
+      return SV{int(lround(cx+rx)),int(lround(cy+ry)),z,255,u,v,2.0};
+    };
+    SV A=rot(-hw,-hh,0,0),Bv=rot(hw,-hh,32,0),C=rot(hw,hh,32,32),D=rot(-hw,hh,0,32);
+    DrawT d{base,5,bil,1,0,15};
+    emit_tex(A,Bv,C,d); emit_tex(A,C,D,d);
+  };
+  int tb[6]={B_CHK32,B_CHK32B,B_DOTS32,B_BRICK32,B_WOOD32,B_STRIPE32};
+  int near_k=int((t/6.283185307179586)*20)%20;
+  for(int k=0;k<20;k++){
+    int hw=62-2*(k%3), hh=44-2*(k%4);
+    int b=tb[k%6];
+    if(k==near_k) layer(2000,120,80,62,44,b,1);
+    else layer(3000+k*100,120,80,hw,hh,b,1);
+  }
+}
+
+// ---------- scene 8: multiple animated textured objects ----------
+static void sc_multi(double t){
+  wipe(0x9fc8e0);
+  M3 id=m_ident();
+  quad3(id,{-2.8,-0.95,1.4},{2.8,-0.95,1.4},{36,-0.95,40},{-36,-0.95,40},{0,1,0},B_CHK32,32,0,120,224,0,1);
+  M3 base=m_mul(m_trans(0,-0.02,4.5),m_rotx(-0.26));
+  int tb[9]={B_CHK32,B_BRICK32,B_WOOD32,B_STRIPE32,B_DOTS32,B_PAINT32,B_CHK32B,B_GLASS32,B_TIRE32};
+  for(int k=0;k<9;k++){
+    int gx=k%3, gy=k/3;
+    double x=(gx-1)*1.32, z=gy*1.02;
+    double bob=0.10*sin(t*1.0+k*0.8);
+    M3 obj=m_mul(base,m_mul(m_trans(x,bob,z),m_roty(t*(0.6+0.11*k)+k*0.7)));
+    box(obj,0,0,0,0.40,0.40,0.40,tb[k],32,1);
+  }
+}
+
 static void demo_scene(int id,double t){
   switch(id){
     case 0: sc_cube(t); break;
@@ -504,10 +568,13 @@ static void demo_scene(int id,double t){
     case 3: sc_arch(t); break;
     case 4: sc_glass(t); break;
     case 5: sc_checker(t); break;
+    case 6: sc_torus(t); break;
+    case 7: sc_overdraw(t); break;
+    case 8: sc_multi(t); break;
   }
 }
 int main(int argc,char** argv){
-  require(argc==2,"supply scene index 0..5");
+  require(argc==2,"supply scene index 0..8");
   int id=std::atoi(argv[1]);
   demo_init();
   g.reset=1;tick();g.reset=0;

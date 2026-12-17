@@ -1,0 +1,19 @@
+Dash-GPU v0.7 development - large-workload demo scenes, simulation only
+Verilator 5.054, g++ 12.2.0
+make demo7 VERILATOR=verilator-cli  (scenes 6, 7, 8; 80 frames each, 20 fps)
+240 PPM frames (480..719), 240x160 RGB565 readback, 2m0.5s with -P 2 on 2 cores
+sha256 over concatenated frames 480..719 in order:
+cd41451a4f1df473e3ef8a5f5700da01a72e2cddba454fbd4a54a33b14ac1786
+Contact sheet (SVG with embedded PNG tiles) uses frames 505, 585, 665 at 2x:
+266e4eeae88101b48bce04e75a0ace0c6d8cc5da7860a7d8a95bd4e2f6cd884a  evidence/v0.7/scenes.svg
+efcb6f3c68c2862f5dc2c7e4d59db96012a17724524b3ec18b3cfc505140c344  evidence/v0.7/scenes.png
+Scenes:
+6 textured torus: 96x24 quads = 4,608 triangles per frame, 32x32 stripes,
+  bilinear, two-sided flat lighting from the host, perspective checker floor
+7 overdraw: 20 layered textured quads; the nearest layer cycles among six
+  textures; 19 farther layers fail the early depth test (no texel requests)
+8 multiple objects: 9 animated textured cubes (108 triangles) over a
+  perspective checker floor
+Host still performs vertex transform, projection, lighting and uv/1/w
+encoding; rasterisation, depth, perspective UV, filtering, blending and
+framebuffer writes run in the RTL.

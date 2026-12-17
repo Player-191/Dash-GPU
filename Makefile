@@ -57,3 +57,9 @@ demo:
 	mkdir -p frames
 	$(VERILATOR) $(FLAGS) --Mdir obj_demo --top-module gpu gpu.sv raster.sv frame.cpp -CFLAGS "-DDASH_DEMO"
 	seq 0 5 | xargs -P 3 -n 1 ./obj_demo/Vgpu
+
+.PHONY: demo7
+demo7:
+	mkdir -p frames
+	$(VERILATOR) $(FLAGS) --Mdir obj_demo --top-module gpu gpu.sv raster.sv frame.cpp -CFLAGS "-DDASH_DEMO"
+	seq 6 8 | xargs -P 2 -n 1 ./obj_demo/Vgpu
