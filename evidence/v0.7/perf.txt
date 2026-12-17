@@ -1,0 +1,14 @@
+Dash-GPU v0.7 development - cycle benchmark, 240x160 build, Verilator 5.054
+bench.cpp: rect (20,20)-(220,140): 24,000 covered pixels, 48,000 bounding-box
+candidates (two right triangles, each bounding box = the rectangle), flat depth
+500, 32x32 repeat texture, w=2, iw=128. Cycles counted from the start
+pulse to the done observation, one tick per clock.
+
+events: clear cycles=38401 (expect 38400)
+untextured 200x120: cycles=48087 pixels=24000 cyc/px=2.004
+nearest textured:   cycles=48087 pixels=24000 cyc/px=2.004
+bilinear textured:  cycles=268030 pixels=24000 cyc/px=11.168 reqs=96000 (4.00 per pixel)
+second bilinear (same rect): cycles=268030
+bilinear depth-failed over nearer quad: cycles=65831 (2.74 cyc/px)
+untextured alpha blend: cycles=48087 (2.004 cyc/px)
+1000 small 4x4 right tris: cycles=60000 px=8000 cyc/px=7.50 per-tri=60.0

@@ -1,7 +1,7 @@
 VERILATOR ?= verilator
 FLAGS = --cc --exe --build -j 4
-.PHONY: test core frame test480
-test: core frame test480
+.PHONY: test core frame test480 host-test
+test: core frame test480 host-test
 core:
 	$(VERILATOR) $(FLAGS) --top-module raster raster.sv test.cpp
 	./obj_dir/Vraster
@@ -11,6 +11,12 @@ frame:
 test480:
 	$(VERILATOR) $(FLAGS) --Mdir obj480 -GW=640 -GH=480 --top-module gpu gpu.sv raster.sv res480.cpp
 	./obj480/Vgpu
+host-test:
+	$(VERILATOR) $(FLAGS) --Mdir obj_host --top-module dash_host gpu.sv raster.sv host.sv host_test.cpp
+	./obj_host/Vdash_host
+bench:
+	$(VERILATOR) $(FLAGS) --Mdir obj_bench --top-module gpu gpu.sv raster.sv bench.cpp
+	./obj_bench/Vgpu
 YOSYS ?= yosys
 .PHONY: synth
 synth:
@@ -21,6 +27,10 @@ NEXTPNR ?= nextpnr-ecp5
 SEED ?= 1
 stress: core
 	./obj_dir/Vraster 100000
+host-map:
+	$(YOSYS) -p 'read_verilog -sv raster.sv gpu.sv host.sv; synth_ecp5 -top dash_host -json host.json; check -assert; stat'
+host-route: host-map
+	$(NEXTPNR) --85k --package CABGA381 --speed 6 --json host.json --freq 25 --seed $(SEED) --lpf-allow-unconstrained
 map:
 	$(YOSYS) -p 'read_verilog -sv raster.sv gpu.sv; synth_ecp5 -top gpu -json gpu.json; check -assert; stat'
 route: map

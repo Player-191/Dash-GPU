@@ -38,7 +38,7 @@ module gpu #(
  localparam integer FE=33;
  localparam [AW-1:0] WC=AW'(W), LAST=AW'(FB-1);
  localparam [9:0] W10=10'(W), H10=10'(H);
- localparam [1:0] IDLE=0, TEX=1, SHADE=2, WRITE=3;
+ localparam [2:0] IDLE=0, CHECK=1, TEX=2, SHADE=3, WRITE=4;
  logic [15:0] pixels[0:FB-1];
  logic [15:0] zbuf[0:FB-1];
  logic [15:0] fill;
@@ -46,7 +46,7 @@ module gpu #(
  logic clearing,drawing,valid,finished,clear_done,draw_done,draining;
  logic [9:0] x,y;
  logic [23:0] rgb;
- logic [1:0] state;
+ logic [2:0] state;
 
  function automatic [15:0] pack565(input logic [7:0] r,g,b);
    pack565={r[7:3],g[7:2],b[7:3]};
@@ -132,7 +132,6 @@ module gpu #(
  logic [2:0] req_idx,rx_cnt;
  wire [2:0] nreq=bil_r?3'd4:3'd1;
  logic [7:0] src_r,src_g,src_b;
- logic tc;
 
  // fast path: untextured or nearest draws flow one pixel per clock.
  // Stage R holds the synchronous pixel/depth read and its metadata; two
@@ -218,7 +217,7 @@ module gpu #(
  always_ff @(posedge clk) begin
    clear_done<=0; draw_done<=0;
    if(reset) begin
-     clearing<=0; state<=IDLE; draining<=0; vpipe<=0; a_v<=0; fs_v<=0; w_valid<=0; tc<=0;
+     clearing<=0; state<=IDLE; draining<=0; vpipe<=0; a_v<=0; fs_v<=0; w_valid<=0;
    end else begin
      if(start && !busy && clear) begin
        fill<=pack565(color[23:16],color[15:8],color[7:0]); cursor<=0; clearing<=1;
@@ -267,11 +266,17 @@ module gpu #(
          px<=xd[FE]; py<=yd[FE]; pz<=z_d[16]; plight<=l_d[16];
          pu<=u_out; pv<=v_out;
          paddr<=daddr;
-         req_idx<=0; rx_cnt<=0; tc<=1;
-         state<=TEX;
+         state<=CHECK;
+       end
+       // Early depth rejection: rz holds this pixel's old depth from the
+       // synchronous read issued on the accept edge. A failing pixel skips
+       // all texel requests and shading.
+       CHECK: begin
+         old_z<=rz; old_c<=rpix;
+         if(pz<=rz) begin req_idx<=0; rx_cnt<=0; state<=TEX; end
+         else state<=IDLE;
        end
        TEX: begin
-         if(tc) begin old_z<=rz; old_c<=rpix; tc<=0; end
          if(tex_req && tex_ok) req_idx<=req_idx+1'b1;
          if(tex_rsp) begin
            texel[rx_cnt[1:0]]<=tex_data;

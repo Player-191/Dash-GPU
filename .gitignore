@@ -3,6 +3,9 @@ obj480/
 obj_demo/
 obj_rust/
 obj_dbg/
+obj_bench/
+obj_host/
 frames/
 *.ppm
 gpu.json
+host.json
