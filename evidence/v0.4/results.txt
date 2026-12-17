@@ -1,0 +1,9 @@
+Dash-GPU v0.4 | Verilator 5.38.0 (Python distribution) | make test
+PASS 255 triangles, 1266954 accepted pixels
+PASS 65536 read addresses and 38400 post-reset pixels
+PASS depth order, ties, pipeline drain, far plane, depth clear
+PASS 36 cube orientations x two face orders
+
+SHA-256 of unscaled simulator output
+e077e05a0f07a59c8eca0c8ce094ae10b6bf7681f58e09ec61cb5f5e0568d1b7  cube.ppm
+98bb671f6f7f13fb8520f304caf4643fda3caaf98a947bf1d7000fc0569e20b9  sunset.ppm

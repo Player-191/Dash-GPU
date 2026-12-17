@@ -1,6 +1,22 @@
 # Dash-GPU v0.4
 
-First prototype of a flat-color triangle rasterizer in SystemVerilog.
+A SystemVerilog triangle rasterizer with a 240 × 160 color buffer and an 8-bit depth buffer.
+
+[Version history and limitations](CHANGELOG.md) · [Test results and hashes](evidence/v0.4/results.txt) · [Cube test](cube_test.inc)
+
+![Simulated cube with an orange top and blue and purple sides](evidence/v0.4/cube.png)
+
+**Simulated framebuffer, enlarged 3×.** The host projected eight vertices.
+Dash-GPU filled twelve triangles and tested depth. All 72 frames matched
+the reference across 36 orientations and two face orders. This preview
+shows the first orientation. No physical FPGA was used.
+
+## Reproduce the image
+
+Run `make test` to generate `cube.ppm` and `sunset.ppm`. Compare their
+SHA-256 hashes with the test results above. With ImageMagick 6, run
+`convert cube.ppm -scale 300% preview.png` to reproduce the enlarged view.
+
 Run `make test` with Verilator 5, GNU Make and a C++ compiler.
 Tested with the Verilator 5.38.0 Python distribution. For that distribution use
 `make test VERILATOR=verilator-cli`.
