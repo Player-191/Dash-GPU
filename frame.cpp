@@ -40,6 +40,33 @@ void tests(){
   for(int i=0;i<W*H;i++)require(readpx(i%W,i/W)==pack(0xabcdef),"recovery");
   puts("PASS 65536 read addresses and 38400 post-reset pixels");
 }
+void depth_tests(){
+  wipe(0x000000);
+  g.depth=12;
+  quad(0x00ff00,{50,25},{130,25},{130,110},{50,110});
+  g.depth=200;
+  quad(0xff0000,{20,40},{170,40},{170,140},{20,140});
+  g.depth=12;
+  quad(0x0000ff,{90,12},{115,12},{115,95},{90,95});
+  for(int y=0;y<H;y++)for(int x=0;x<W;x++){
+    int c=x>=90 && x<115 && y>=12 && y<95 ? 0x0000ff :
+          x>=50 && x<130 && y>=25 && y<110 ? 0x00ff00 :
+          x>=20 && x<170 && y>=40 && y<140 ? 0xff0000 : 0;
+    require(readpx(x,y)==pack(c),"depth test or equal-depth tie");
+  }
+  wipe(0);
+  // Single pixel in last candidate slot. Next command immediately tries
+  // to overwrite the exact same address from farther away.
+  g.depth=0;
+  tri(0xffffff,{239,159},{240,159},{240,160});
+  g.depth=255;
+  tri(0xff0000,{239,159},{240,159},{240,160});
+  require(readpx(239,159)==65535,"last comparison not committed");
+  wipe(0);
+  tri(0xff0000,{239,159},{240,159},{240,160});
+  require(readpx(239,159)==pack(0xff0000),"clear did not restore depth");
+  puts("PASS depth order, ties, pipeline drain, far plane, depth clear");
+}
 void scene(){
   wipe(0xffb680);
   auto sun=[](int i){double a=i*3.141592653589793/16;
@@ -76,4 +103,4 @@ void export_frame(){
   }
   require(!fclose(f),"write output");
 }
-int main(){g.reset=1;tick();g.reset=0;tests();scene();export_frame();}
+int main(){g.reset=1;tick();g.reset=0;tests();depth_tests();scene();export_frame();}

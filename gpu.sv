@@ -3,12 +3,17 @@ module gpu(
  input logic clk, reset, start, clear,
  input logic [7:0] ax,ay,bx,by,cx,cy,
  input logic [23:0] color,
+ input logic [7:0] depth,
  input logic [7:0] read_x,read_y,
  output logic [15:0] read_pixel,
  output logic busy,done
 );
  localparam integer W=240,H=160;
  logic [15:0] pixels[0:W*H-1];
+ logic [7:0] zbuf[0:W*H-1];
+ logic [7:0] draw_z,old_z;
+ logic [15:0] pending_addr,pending_color;
+ logic pending,draw_done;
  logic clearing,drawing,valid,finished;
  logic [15:0] cursor,fill;
  logic [7:0] x,y;
@@ -19,11 +24,11 @@ module gpu(
  function automatic [15:0] addr(input logic [7:0] px,py);
    addr=py*16'd240+{8'd0,px};
  endfunction
- assign busy=clearing || drawing;
+ assign busy=clearing || drawing || finished;
  raster core(.clk,.reset,.start(start && !busy && !clear),.ready(1'b1),
    .ax,.ay,.bx,.by,.cx,.cy,.color,.busy(drawing),.valid,.done(finished),.x,.y,.rgb);
  logic clear_done;
- assign done=clear_done || finished;
+ assign done=clear_done || draw_done;
  always_ff @(posedge clk) begin
    clear_done<=0;
    if(reset) clearing<=0;
@@ -34,10 +39,23 @@ module gpu(
      else cursor<=cursor+1'b1;
    end
  end
- wire draw_write=valid && x<240 && y<160;
+ // A raster visits each address once. Drain the last comparison before
+ // accepting a new triangle, avoiding any read-after-write hazard.
+ wire sample_valid=valid && x<240 && y<160;
+ wire pass=pending && draw_z<=old_z;
  always_ff @(posedge clk) begin
-   if(!reset && (clearing || draw_write))
-     pixels[clearing ? cursor : addr(x,y)] <= clearing ? fill : pack565(rgb);
+   pending<=!reset && sample_valid;
+   draw_done<=!reset && finished;
+   if(start && !busy && !clear) draw_z<=depth;
+   if(sample_valid) begin
+     old_z<=zbuf[addr(x,y)];
+     pending_addr<=addr(x,y);
+     pending_color<=pack565(rgb);
+   end
+   if(!reset && (clearing || pass)) begin
+     pixels[clearing ? cursor : pending_addr] <= clearing ? fill : pending_color;
+     zbuf[clearing ? cursor : pending_addr] <= clearing ? 8'hff : draw_z;
+   end
    if(!busy && read_x<240 && read_y<160)
      read_pixel<=pixels[addr(read_x,read_y)];
    else read_pixel<=0;

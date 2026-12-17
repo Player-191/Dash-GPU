@@ -1,4 +1,4 @@
-# Dash-GPU v0.2
+# Dash-GPU v0.3
 
 First prototype of a flat-color triangle rasterizer in SystemVerilog.
 Run `make test` with Verilator 5, GNU Make and a C++ compiler.
@@ -39,7 +39,7 @@ pulsing start with the background color. It writes 38,400 pixels in
 when idle. A reset aborts the command and leaves memory undefined until
 the next clear. Coordinates outside the frame are discarded on write.
 Drive read_x and read_y before an idle rising edge, then sample read_pixel
-after the edge. Busy or out-of-range reads return zero. Later triangles
+after the edge. Busy or out-of-range reads return zero. At equal depth, later triangles
 replace earlier ones.
 
 Run `make test` to test both modules and generate sunset.ppm from simulated
@@ -48,3 +48,13 @@ pixels back. The frame test checks every address, including clipped pixels,
 and a second frame after aborting a clear. Run `make synth` with Yosys for
 a generic coarse synthesis and structural check. No device mapping or
 timing closure is implied.
+
+## v0.3 • Depth testing
+
+Each triangle carries a single 8-bit depth. Smaller values are closer.
+A parallel depth buffer (37.5 KiB) clears to 255. The output stage reads
+the previous depth, then commits color and depth together on a less-than
+or equal comparison. One final drain cycle prevents back-to-back draws
+from observing stale depth. This supports layered scenes, but cannot
+resolve two intersecting surfaces within a triangle. The tests cover
+overlap in reverse order, equal depths, clear, and single-pixel hazards.
