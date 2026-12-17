@@ -1,5 +1,26 @@
 # Dash-GPU version history
 
+## v0.7 development · High-performance architecture (in progress)
+
+- Added **early depth rejection** for bilinear draws: the old depth is read
+  before any texel request. Depth-failed overdraw falls from 10.18 to 2.74
+  cycles per covered pixel; passing pixels pay one check cycle
+  (10.18 → 11.17). [Benchmark](evidence/v0.7/perf.txt)
+- Added `bench.cpp` (`make bench`): cycle counts for clear, untextured,
+  nearest, bilinear, alpha blend, depth-failed overdraw and small-triangle
+  batches. Records the v0.6 bottleneck ranking: bilinear fragment cost,
+  ~44-cycle command drain, bounding-box overdraw.
+- Added `host.sv` (`dash_host`) with a 32-bit register bus (114 top-level
+  pins instead of 386) and `host_test.cpp`; `make test` now includes the
+  bus test.
+- **ECP5 route now completes**: `make host-route` seed 1 gives 6,450 FF,
+  10,093 combinational cells, 76 DP16KD, 71 MULT18X18D, 114 I/O cells and a
+  post-route internal clock estimate of 26.10 MHz (PASS at 25 MHz; placement
+  estimate was 24.31 MHz). Critical path is the bilinear/shading SHADE
+  arithmetic. [Route summary](evidence/v0.7/route.txt)
+- Still open for v0.7: parallel raster/fragment units, command queue,
+  texture cache, burst memory interface, large-scene demos.
+
 ## v0.6 simulation · [Texture mapping and 16-bit memory architecture](https://github.com/Player-191/Dash-GPU/commit/823aaf4edcdc79c0ba346d8944d82044092ad120)
 
 - **Changed** — Added a perspective-correct textured fragment path: per-vertex

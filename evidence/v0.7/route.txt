@@ -1,0 +1,14 @@
+Dash-GPU v0.7 development - ECP5 virtual fit through the dash_host wrapper
+Yosys 0.72 (YoWASP), nextpnr-ecp5 0.11.1 (YoWASP), LFE5U-85F CABGA381 speed 6
+make host-route YOSYS=yowasp-yosys NEXTPNR=yowasp-nextpnr-ecp5 SEED=1
+dash_host = gpu + raster + 32-bit register bus wrapper (host.sv); 114 I/O bits
+Yosys map: 6,578 TRELLIS_FF, 76 DP16KD, 71 MULT18X18D, 1,904 CCU2C, 0 problems
+nextpnr (seed 1): TRELLIS_FF 6450/83640, TRELLIS_COMB 10093/83640,
+TRELLIS_IO 114/365, DP16KD 76/208, MULT18X18D 71/156
+Placement estimate 24.31 MHz; after routing 26.10 MHz (PASS at 25.00 MHz target)
+Program finished normally; total run 6m23s (map + place + route).
+Internal critical path: pu register -> bilinear/shading arithmetic -> src_r
+register, about 38.3 ns: the slow textured SHADE stage. Splitting bilerp and
+light modulation with a pipeline register is the next timing fix.
+Pin locations and external timing remain unconstrained (automatic pins).
+No physical FPGA measurements.
