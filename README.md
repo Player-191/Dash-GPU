@@ -49,10 +49,19 @@ This section tracks work toward the v0.7 high-performance milestone.
   internal clock estimate **26.10 MHz** (target 25 MHz; placement estimate
   24.31 MHz). The critical path is the bilinear/shading arithmetic of the
   slow SHADE stage. [Route log summary](evidence/v0.7/route.txt)
+- **Large-workload demos** — `make demo7` renders three new scenes:
+  a 4,608-triangle textured torus, a 20-layer overdraw scene whose 19 far
+  layers are rejected by the early depth test, and nine animated textured
+  cubes over a checker floor. [Demo evidence](evidence/v0.7/demos.txt) ·
+  [Contact sheet](evidence/v0.7/scenes.svg)
+- **Measured rates at 26.10 MHz** — nearest/untextured 1 candidate/clock;
+  bilinear 2.34 M covered px/s (11.17 cycles/px, 9.3 M texel reads/s);
+  depth-failed bilinear 9.5 M covered px/s; small triangles 435k tris/s
+  untextured, 342k tris/s bilinear. [Benchmark](evidence/v0.7/perf.txt)
 
 Still ahead for v0.7: multiple raster/fragment units, command queue (no
-drain between commands), texture cache, burst memory interface and the
-demo scenes with thousands of triangles.
+drain between commands), texture cache, burst memory interface and
+overlapping the bilinear request phases.
 
 ## v0.6 • Texture mapping and memory architecture
 
