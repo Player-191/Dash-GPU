@@ -39,6 +39,6 @@ CABGA756 retry: TRELLIS_IO 386/365 105%, same placement error.
 No place-and-route, clock estimate or physical measurements for v0.6.
 The v0.6 top-level port list needs 386 pins; available I/O cells are 365.
 make stress VERILATOR=verilator-cli
-Not completed within this recording session; the 255-triangle raster suite passed.
+PASS 100005 triangles, 499271138 accepted pixels (9m38s, single core)
 make rust-compare VERILATOR=verilator-cli
 Skipped: rustc is not installed in this environment.
