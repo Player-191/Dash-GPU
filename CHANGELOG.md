@@ -1,37 +1,36 @@
 # Dash-GPU version history
 
+## v0.6 simulation · Texture mapping and 16-bit memory architecture
+
+- **Changed** — Added a perspective-correct textured fragment path: per-vertex
+  U/w, V/w and 1/w encoding, five 16-stage interpolators, two 16-stage 24/8
+  UV dividers, nearest and bilinear RGB565 sampling, repeat/clamp addressing,
+  interpolated light modulation, 4-bit alpha blending and 16-bit depth.
+  Texels are fetched through an external request/response port; the simulation
+  memory answers four ticks after a request. [Evidence](evidence/v0.6/results.txt)
+- **Changed** — Raster vertices, edges and weights widened to 10 bits;
+  framebuffer size is a module parameter (640 × 480 built and tested with
+  `make test480`). Depth clears to 0xFFFF. Framebuffer and depth buffer use
+  one read and one write port so they map to 76 DP16KD blocks.
+- **Performance** — Untextured and nearest draws keep a one-pixel-per-clock
+  static path (the v0.5 scan rate); bilinear draws use a multi-cycle back end
+  that pauses raster scanout (about 8–10 clocks per covered pixel).
+- **Checked** — The full v0.5 suite still passes and reproduces the recorded
+  cube, sunset, left and right hashes. A new bit-exact texture suite passes at
+  240 × 160 and 640 × 480 (nearest/bilinear perspective, wrap/clamp, alpha,
+  16-bit depth). Six new demos rendered 480 frames. [Demo evidence](evidence/v0.6/demo.txt)
+- **Virtual fit** — Yosys ECP5 map: 76 DP16KD, 72 MULT18X18D, 6,120
+  TRELLIS_FF, 5,216 LUT4, 1,888 CCU2C, 0 problems. nextpnr-ecp5 could not
+  place the 386 top-level I/O bits on the 365 available pins
+  (`TRELLIS_IO 386/365 105%`), so v0.6 has no route or clock estimate.
+  The 72 multipliers are the main resource cost of bilinear filtering and
+  interpolation; a shared multiplier datapath is v0.7 work.
+- **Still missing** — Texture cache, external framebuffer memory, variable
+  latency memory interface, host-side clipping, mipmapping, stencil, physical
+  validation. Depth is 16-bit and interpolated linearly in screen space from
+  host-supplied 1/w-linear values.
+
 ## v0.5 simulation · [Lighting and depth pipeline](https://github.com/Player-191/Dash-GPU/commit/10cb9d83858496f11c5c5ab0f68229bb11206e62)
 
 - [Six animated demos](https://github.com/Player-191/Dash-GPU/commit/067a09feeadd9a6d0b997c84c53fa532591fbf4e) rendered 480 frames. All three virtual routes met the 25 MHz internal target. [Evidence](evidence/v0.5/demo.txt)
 - Added a [Rust crossing test](rust/driver.rs) with a C++ bridge. Both drivers matched across 153,600 pixels. Forced relinking after Rust builds to avoid stale binaries. [Results](evidence/v0.5/rust.txt). No speed benchmark or hardware change.
-- Added interpolated intensity and depth. The CPU supplies vertex lighting. See [simulated planet](evidence/v0.5/lighting.png).
-- All 72 cube frames and 153,600 crossing samples passed. Cube and sunset hashes stayed unchanged. [Test evidence](evidence/v0.5/results.txt)
-- ECP5 mapping uses 13 multipliers and 57 block RAMs versus 4 and 57 previously. Extra pipeline stages increase draw latency. The saved netlist passed a separate structural check after the map log stopped at ABC.
-- No functional test failures observed. Physical board tests, I/O timing and on-chip lighting calculations remain open.
-
-The links point to the code at each milestone on GitHub. All image checks so far ran in simulation.
-
-## [v0.4](https://github.com/Player-191/Dash-GPU/commit/4882d5d6a2c35ed01039df78d4369484a492c112) · Smaller triangle setup circuit
-
-- **Changed** — Shared multipliers across triangle setup steps and narrowed the arithmetic. Setup adds four cycles per nondegenerate triangle. The projected ECP5 design went from 24 to 4 multiplier blocks. The seed 1 internal clock estimate fell from 65.93 to 43.37 MHz.
-- **Checked** — The extended run covered 100,005 triangles and 499,271,138 accepted pixels. Three virtual ECP5 placements met a 25 MHz internal target. See [method and limitations](README.md).
-- **Follow-up** — The [cube regression](https://github.com/Player-191/Dash-GPU/commit/1c91d0dc5eabdb4b04009afcf784a272d5a5872e) tested 36 orientations in two face orders. All 72 frames matched a separate CPU coverage calculation. [Image](evidence/v0.4/cube.png) · [Default test output and hashes](evidence/v0.4/results.txt)
-- **Still missing** — Host code transforms and projects vertices. No interpolated color or depth, textures, programmable shaders, physical FPGA validation or measured game frame rates.
-
-## [v0.3](https://github.com/Player-191/Dash-GPU/commit/5f62b05bb5c5c75105e052c167b814d617ce735b) · Depth buffer
-
-- **Changed** — Stored an 8-bit depth per pixel. Nearer triangles win. Equal depths let the later draw win.
-- **Checked** — Tested reversed overlap, equal depths, clears and consecutive writes to the final pixel.
-- **Limit** — One depth value per triangle cannot model surfaces crossing within a face.
-
-## [v0.2](https://github.com/Player-191/Dash-GPU/commit/a48dd99ca127b69484caae363234848604a8fac0) · Framebuffer
-
-- **Changed** — Added a 240 × 160 RGB565 frame, background clears, clipped writes and synchronous readback.
-- **Checked** — Read all 65,536 input addresses and verified 38,400 pixels after reset and clear.
-- **Limit** — Drawing order determined visibility. No depth buffer or display controller.
-
-## [v0.1](https://github.com/Player-191/Dash-GPU/commit/3c14cac78b28144aa39655a6ade1d26c4f7a0ccf) · Triangle coverage
-
-- **Changed** — Converted integer vertices to flat-color pixels using a top-left edge rule.
-- **Checked** — 255 cases passed with 1,208,207 pixel transfers. Later versions separate the random geometry and stall sequences, so totals differ.
-- **Limit** — Streamed pixels only. No stored frame or depth test.

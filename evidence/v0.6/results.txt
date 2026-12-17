@@ -1,0 +1,44 @@
+Dash-GPU v0.6 development, simulation and synthesis only
+Verilator 5.054 (Python wheel), g++ 12.2.0, GNU Make 4.3
+make test VERILATOR=verilator-cli
+PASS 255 triangles, 1266954 accepted pixels
+PASS 65536 read addresses and 38400 post-reset pixels
+PASS depth order, ties, pipeline drain, far plane, depth clear
+PASS 36 cube orientations x two face orders
+PASS 153600 crossing samples including winding, depth ties and light ramp
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+PASS 640x480 clear, clipping and wide untextured draw
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+sha256sum (existing frames match the v0.5 values):
+e077e05a0f07a59c8eca0c8ce094ae10b6bf7681f58e09ec61cb5f5e0568d1b7  cube.ppm
+43b50756c43911bc7c02cb458358f0388ce8f5de892048f44f1e45bc801cc49a  left.ppm
+192be13a2a61fb6666130017c2965a8a7c3aa3dbd67fb2e8ea2aa64b7b9f6ad6  right.ppm
+98bb671f6f7f13fb8520f304caf4643fda3caaf98a947bf1d7000fc0569e20b9  sunset.ppm
+make synth YOSYS=yowasp-yosys
+YoWASP Yosys 0.72.0.0.post1310
+21 "Replacing memory ... with list of registers" warnings for small arrays
+Found and reported 0 problems. (twice)
+make map YOSYS=yowasp-yosys
+mapping memory gpu.zbuf via $__DP16KD_
+mapping memory gpu.pixels via $__DP16KD_
+Output log ended at ABC9. Reopened gpu.json independently:
+yowasp-yosys -p 'read_json gpu.json; hierarchy -top gpu; check -assert; stat'
+Found and reported 0 problems.
+  76 DP16KD
+  72 MULT18X18D
+  6120 TRELLIS_FF
+  5216 LUT4
+  1888 CCU2C
+  380 PFUMX
+  38 L6MUX21
+make route NEXTPNR=yowasp-nextpnr-ecp5 YOSYS=yowasp-yosys SEED=1
+nextpnr-ecp5 0.11.1 (YoWASP), LFE5U-85F, speed 6, requested 25 MHz
+TRELLIS_IO: 386/365 105%
+ERROR: Unable to place cell 'depth_b[1]$tr_io', no BELs remaining to implement cell type 'TRELLIS_IO'
+CABGA756 retry: TRELLIS_IO 386/365 105%, same placement error.
+No place-and-route, clock estimate or physical measurements for v0.6.
+The v0.6 top-level port list needs 386 pins; available I/O cells are 365.
+make stress VERILATOR=verilator-cli
+Not completed within this recording session; the 255-triangle raster suite passed.
+make rust-compare VERILATOR=verilator-cli
+Skipped: rustc is not installed in this environment.

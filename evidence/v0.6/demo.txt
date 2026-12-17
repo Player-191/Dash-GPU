@@ -1,0 +1,24 @@
+Dash-GPU v0.6 demo reel, simulation only
+Verilator 5.054, g++ 12.2.0, FFmpeg 5.1.9
+make demo VERILATOR=verilator-cli
+480 PPM frames, 240x160 RGB565 readback, 80 frames per scene, 20 fps playback
+real 2m54s for six scenes with three parallel jobs on two cores
+sha256sum frames/*.ppm | sha256sum
+7f80ca6862af35a7db11ff76ea58ebaaa375ef518b987bc2a5d8b90aa9c4882b  -
+python3 reel.py -> Dash-GPU-v0.6.mp4 (1440x810 H.264; viewport is a 4x
+nearest upscale with labels outside it)
+a57db308c69fa50e2d791728fbd5db91e5aba63d9e9b41c603db45e29ae71c7c  Dash-GPU-v0.6.mp4
+Contact sheet (SVG with embedded PNG tiles) uses frames 010, 095, 175, 255,
+335, 415 at 2x nearest; the same 2x PNG sheet hash is c5b833ed34711da13f...
+8749578e93c4ec21c491b851d4da98b75eb60a4cf4f7356ebb5a8931886e0fa6  evidence/v0.6/scenes.svg
+Scenes:
+0 rotating cube, six 32x32 textures, bilinear
+1 low-poly car on a perspective road, bilinear, 16-bit depth
+2 character with swinging limbs, Gouraud light, 16-bit depth
+3 architectural room with brick walls, window, pillars and crate
+4 transparent overlapping panes with 4-bit alpha over a checker wall
+5 perspective-correct checkerboard floor with two textured cubes
+
+The host performs vertex transform, perspective projection, vertex lighting
+and uv/1/w encoding. Rasterisation, depth, perspective UV interpolation,
+filtering, blending, shading and framebuffer writes run in the Verilated RTL.

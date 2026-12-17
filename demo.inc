@@ -1,75 +1,524 @@
-// Host geometry and lighting. All pixels are read through the GPU port.
-constexpr double tau=6.283185307179586;
-void panel(int c,Vertex a,Vertex b,Vertex d,Vertex e){
-  shaded(c,a,b,d);shaded(c,a,d,e);
+// v0.6 textured demo scenes. The host performs vertex transform, perspective
+// projection, vertex lighting and UV/w encoding; all rasterisation, depth,
+// perspective-correct UV interpolation, filtering, blending and shading run
+// in the RTL.
+
+// ---------- small 3D toolkit ----------
+struct V3d { double x,y,z; };
+static V3d vmul(V3d a,double s){return {a.x*s,a.y*s,a.z*s};}
+static double vdot(V3d a,V3d b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+static V3d vcross(V3d a,V3d b){return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};}
+static V3d vnorm(V3d a){double l=sqrt(vdot(a,a)); if(l<1e-12)l=1; return {a.x/l,a.y/l,a.z/l};}
+struct M3 { double m[3][3]; V3d t; };
+static M3 m_ident(){M3 r{}; r.m[0][0]=r.m[1][1]=r.m[2][2]=1; return r;}
+static M3 m_rotx(double a){M3 r=m_ident(); r.m[1][1]=cos(a); r.m[1][2]=-sin(a); r.m[2][1]=sin(a); r.m[2][2]=cos(a); return r;}
+static M3 m_roty(double a){M3 r=m_ident(); r.m[0][0]=cos(a); r.m[0][2]=sin(a); r.m[2][0]=-sin(a); r.m[2][2]=cos(a); return r;}
+static M3 m_rotz(double a){M3 r=m_ident(); r.m[0][0]=cos(a); r.m[0][1]=-sin(a); r.m[1][0]=sin(a); r.m[1][1]=cos(a); return r;}
+static M3 m_trans(double x,double y,double z){M3 r=m_ident(); r.t={x,y,z}; return r;}
+static V3d m_apply(const M3& A,V3d p){
+  return {A.m[0][0]*p.x+A.m[0][1]*p.y+A.m[0][2]*p.z+A.t.x,
+          A.m[1][0]*p.x+A.m[1][1]*p.y+A.m[1][2]*p.z+A.t.y,
+          A.m[2][0]*p.x+A.m[2][1]*p.y+A.m[2][2]*p.z+A.t.z};
 }
-void spin(double t){
-  Vertex v[8];
-  double r=.55+.24*sin(t);
-  for(int i=0;i<8;i++){
-    double x=i&1?1:-1,y=i&2?1:-1,z=i&4?1:-1;
-    double u=x*cos(t)+z*sin(t),w=z*cos(t)-x*sin(t);
-    v[i]={{120+int(round(42*u)),80+int(round(42*(y*cos(r)-w*sin(r))))},
-      128+int(round(42*(y*sin(r)+w*cos(r)))),255};
+static V3d m_dir(const M3& A,V3d p){
+  return {A.m[0][0]*p.x+A.m[0][1]*p.y+A.m[0][2]*p.z,
+          A.m[1][0]*p.x+A.m[1][1]*p.y+A.m[1][2]*p.z,
+          A.m[2][0]*p.x+A.m[2][1]*p.y+A.m[2][2]*p.z};
+}
+static M3 m_mul(const M3& A,const M3& B){
+  M3 r;
+  for(int i=0;i<3;i++)for(int j=0;j<3;j++){
+    double s=0; for(int k=0;k<3;k++) s+=A.m[i][k]*B.m[k][j];
+    r.m[i][j]=s;
   }
-  int f[][5]={{0,1,3,2,0x3483ff},{4,5,7,6,0x25d4bf},{0,1,5,4,0xffab55},
-    {2,3,7,6,0xffcc77},{0,2,6,4,0xde5264},{1,3,7,5,0x8756ef}};
-  for(auto& a:f) panel(a[4],v[a[0]],v[a[1]],v[a[2]],v[a[3]]);
+  r.t=m_apply(A,B.t);
+  return r;
 }
-void intersect(double t){
+static V3d LDIR;
+static int lit(V3d n){
+  double d=vdot(LDIR,n); if(d<0)d=0;
+  int l=int(lround(52+203*d)); if(l>255)l=255;
+  return l;
+}
+static int log2v(int n){int k=0; while((1<<k)<n)k++; return k;}
+
+// ---------- textures ----------
+static int RGB(int r,int g,int b){
+  if(r<0)r=0; if(r>255)r=255; if(g<0)g=0; if(g>255)g=255; if(b<0)b=0; if(b>255)b=255;
+  return ((r>>3)<<11)|((g>>2)<<5)|(b>>3);
+}
+static int g_nextbase=0;
+static int upload_tex(const std::vector<uint16_t>& t){
+  int b=g_nextbase; tm.load(b,t); g_nextbase+=(int)t.size(); g_nextbase=(g_nextbase+63)&~63;
+  return b;
+}
+static std::vector<uint16_t> t_checker(int n,int cells,int ca,int cb){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    int c=(((u*cells)/n)+((v*cells)/n))&1;
+    t[v*n+u]=(uint16_t)(c?RGB((ca>>16)&255,(ca>>8)&255,ca&255):RGB((cb>>16)&255,(cb>>8)&255,cb&255));
+  }
+  return t;
+}
+static std::vector<uint16_t> t_brick(int n){
+  std::vector<uint16_t> t(n*n);
+  int bh=n/4, bw=n/2;
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    int row=v/bh, off=(row&1)?(bw/2):0;
+    int bu=(u+off)%bw;
+    bool mortar=(v%bh==0)||(bu==0);
+    int sh=((u*7+v*13+row*5)%19)-9;
+    int r=168+sh, g=74+sh/2, b=56+sh/2;
+    if(mortar){ r=196; g=188; b=176; }
+    t[v*n+u]=(uint16_t)RGB(r,g,b);
+  }
+  return t;
+}
+static std::vector<uint16_t> t_wood(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    double g=sin(u*0.55+sin(v*0.31)*1.7)*0.5+0.5;
+    int sh=int(g*70);
+    int r=120+sh, gg=78+sh*0.7, b=40+sh*0.35;
+    if(u%16==0){ r-=40; gg-=28; b-=16; }
+    t[v*n+u]=(uint16_t)RGB(r,gg,b);
+  }
+  return t;
+}
+static std::vector<uint16_t> t_stripes(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    int s=((u+v)/4)&3;
+    int c=RGB(40+s*48,190-s*22,200-s*30);
+    t[v*n+u]=(uint16_t)c;
+  }
+  return t;
+}
+static std::vector<uint16_t> t_dots(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    int du=(u%8)-4, dv=(v%8)-4;
+    bool d=du*du+dv*dv<8;
+    t[v*n+u]=(uint16_t)(d?RGB(255,214,96):RGB(70,40,110));
+  }
+  return t;
+}
+static std::vector<uint16_t> t_face(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    int r=232,g=186,b=140;
+    // hair cap
+    if(v<n/5){ r=60; g=42; b=30; }
+    // eyes
+    int du1=u-n*5/16, dv1=v-n*5/12, du2=u-n*11/16;
+    if(du1*du1+dv1*dv1<10 || du2*du2+dv1*dv1<10){ r=30; g=30; b=46; }
+    // mouth
+    if(v==n*3/4 && u>n*3/8 && u<n*5/8){ r=160; g=64; b=68; }
+    t[v*n+u]=(uint16_t)RGB(r,g,b);
+  }
+  return t;
+}
+static std::vector<uint16_t> t_shirt(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    bool s=((u/4+v/4)&1);
+    t[v*n+u]=(uint16_t)(s?RGB(60,150,205):RGB(228,236,240));
+  }
+  return t;
+}
+static std::vector<uint16_t> t_pants(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    int sh=((u*3+v*5)%17)-8;
+    t[v*n+u]=(uint16_t)RGB(42+sh/2,52+sh/2,92+sh/2);
+  }
+  return t;
+}
+static std::vector<uint16_t> t_glass(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    int r=30,g=64,b=110;
+    bool frame=(u<2||v<2||u>=n-2||v>=n-2||u==n/2);
+    if(frame){ r=180; g=190; b=200; }
+    else { int h=((u+v)/3)%7; r+=h; g+=h*2; b+=h*3; }
+    t[v*n+u]=(uint16_t)RGB(r,g,b);
+  }
+  return t;
+}
+static std::vector<uint16_t> t_wall(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    bool joint=(u%16==0)||(v%16==0);
+    int sh=((u*5+v*11)%13)-6;
+    int r=joint?92:142+sh, g=joint?96:126+sh, b=joint?104:120+sh;
+    t[v*n+u]=(uint16_t)RGB(r,g,b);
+  }
+  return t;
+}
+static std::vector<uint16_t> t_road(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    int sh=((u*29+v*53)%37)-18;
+    t[v*n+u]=(uint16_t)RGB(52+sh/2,54+sh/2,60+sh/2);
+  }
+  return t;
+}
+static std::vector<uint16_t> t_paint(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    int r=206,g=38,b=44;
+    if(v>n*5/12 && v<n*7/12){ r=236; g=232; b=224; }
+    if(v<3||v>=n-3){ r/=2; g/=2; b/=2; }
+    int sh=((u*3+v)%9)-4;
+    t[v*n+u]=(uint16_t)RGB(r+sh,g,b);
+  }
+  return t;
+}
+static std::vector<uint16_t> t_tire(int n){
+  std::vector<uint16_t> t(n*n);
+  double c=n/2.0;
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    double du=u-c+0.5, dv=v-c+0.5, rr=sqrt(du*du+dv*dv);
+    int g=int(40+18*sin(rr*1.4));
+    if(rr>n*0.36) g+=24; // rim
+    t[v*n+u]=(uint16_t)RGB(g,g,g+4);
+  }
+  return t;
+}
+static std::vector<uint16_t> t_skin(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    int sh=((u*2+v*3)%7)-3;
+    t[v*n+u]=(uint16_t)RGB(232+sh,186+sh,140+sh);
+  }
+  return t;
+}
+static int B_CHK32,B_CHK32B,B_BRICK32,B_WOOD32,B_STRIPE32,B_DOTS32,B_FACE32,B_SHIRT32,B_PANTS32;
+static int B_GLASS32,B_WALL32,B_ROAD32,B_PAINT32,B_TIRE32,B_SKIN32,B_BG64,B_CHK64;
+
+static void demo_init(){
+  LDIR=vnorm({-0.42,0.58,-0.62});
+  B_CHK32=upload_tex(t_checker(32,4,0x3a7bd5,0xf0f0f0));
+  B_CHK32B=upload_tex(t_checker(32,4,0xb05ce0,0x201028));
+  B_BRICK32=upload_tex(t_brick(32));
+  B_WOOD32=upload_tex(t_wood(32));
+  B_STRIPE32=upload_tex(t_stripes(32));
+  B_DOTS32=upload_tex(t_dots(32));
+  B_FACE32=upload_tex(t_face(32));
+  B_SHIRT32=upload_tex(t_shirt(32));
+  B_PANTS32=upload_tex(t_pants(32));
+  B_GLASS32=upload_tex(t_glass(32));
+  B_WALL32=upload_tex(t_wall(32));
+  B_ROAD32=upload_tex(t_road(32));
+  B_PAINT32=upload_tex(t_paint(32));
+  B_TIRE32=upload_tex(t_tire(32));
+  B_SKIN32=upload_tex(t_skin(32));
+  B_BG64=upload_tex(t_checker(64,8,0x1c2a4a,0x0c1424));
+  B_CHK64=upload_tex(t_checker(64,8,0xe8e8e8,0x18181c));
+}
+
+// ---------- emission ----------
+static const double FOC=150.0;
+struct SV { int x,y,z,l; double u,v,w; };
+static SV proj(V3d c,double u,double v,int l){
+  double iw=1.0/c.z;
+  int sx=120+int(lround(FOC*iw*c.x));
+  int sy=80-int(lround(FOC*iw*c.y));
+  long zd=lround(65536.0-32768.0*iw);
+  if(zd<0)zd=0; if(zd>65535)zd=65535;
+  return {sx,sy,(int)zd,l,u,v,c.z};
+}
+struct DrawT { int base,log2,bil,wrap,blend,alpha; };
+// Screen-space vertex carrying already-encoded integer attributes.
+struct EV { int x,y,z,l,uw,vw,iw; };
+struct CV { double x,y,z,l,uw,vw,iw; };
+static CV cvof(const SV& s){
+  CV c; c.x=s.x; c.y=s.y; c.z=s.z; c.l=s.l;
+  double i=lround(255.0/s.w); if(i<0)i=0; if(i>255)i=255; c.iw=i;
+  double U=double(long(lround(s.u*256.0))&0xffff), V=double(long(lround(s.v*256.0))&0xffff);
+  c.uw=floor((U*i+128.0)/256.0); c.vw=floor((V*i+128.0)/256.0);
+  return c;
+}
+static CV clerp(const CV& A,const CV& B,double t){
+  CV r;
+  r.x=A.x+(B.x-A.x)*t; r.y=A.y+(B.y-A.y)*t; r.z=A.z+(B.z-A.z)*t; r.l=A.l+(B.l-A.l)*t;
+  r.uw=A.uw+(B.uw-A.uw)*t; r.vw=A.vw+(B.vw-A.vw)*t; r.iw=A.iw+(B.iw-A.iw)*t;
+  return r;
+}
+// Sutherland-Hodgman against the framebuffer rectangle [0,W]x[0,H]. All
+// fragment attributes are linear in screen space, so clipping preserves
+// the hardware-interpolated values on the retained part of the triangle.
+static std::vector<CV> clip_screen(std::vector<CV> poly){
+  struct Plane { int axis; double val; bool less; } pl[4]={{0,0.0,false},{0,double(W),true},{1,0.0,false},{1,double(H),true}};
+  for(const Plane& p:pl){
+    std::vector<CV> out;
+    int n=(int)poly.size();
+    for(int i=0;i<n;i++){
+      const CV& A=poly[i]; const CV& B=poly[(i+1)%n];
+      double va=p.axis?A.y:A.x, vb=p.axis?B.y:B.x;
+      bool ina=p.less? va<=p.val : va>=p.val;
+      bool inb=p.less? vb<=p.val : vb>=p.val;
+      if(ina && inb) out.push_back(B);
+      else if(ina && !inb){ double t=(p.val-va)/(vb-va); out.push_back(clerp(A,B,t)); }
+      else if(!ina && inb){ double t=(p.val-va)/(vb-va); out.push_back(clerp(A,B,t)); out.push_back(B); }
+    }
+    poly.swap(out);
+    if(poly.empty()) break;
+  }
+  return poly;
+}
+static int rnd_clamp(double v,double hi){
+  long r=lround(v); if(r<0)r=0; if(r>hi)r=hi; return (int)r;
+}
+static EV evof(const CV& c){
+  return {rnd_clamp(c.x,W),rnd_clamp(c.y,H),rnd_clamp(c.z,65535),rnd_clamp(c.l,255),
+          rnd_clamp(c.uw,65535),rnd_clamp(c.vw,65535),rnd_clamp(c.iw,255)};
+}
+static void emit_ev(const EV& a,const EV& b,const EV& c,const DrawT& d){
+  g.smooth_en=1; g.tex_en=1;
+  g.depth=(unsigned short)a.z; g.depth_b=(unsigned short)b.z; g.depth_c=(unsigned short)c.z;
+  g.light_a=a.l; g.light_b=b.l; g.light_c=c.l;
+  g.uw_a=a.uw; g.uw_b=b.uw; g.uw_c=c.uw; g.vw_a=a.vw; g.vw_b=b.vw; g.vw_c=c.vw;
+  g.iw_a=a.iw; g.iw_b=b.iw; g.iw_c=c.iw;
+  g.tex_base=d.base; g.tex_log2=d.log2; g.tex_wrap=d.wrap; g.tex_bilinear=d.bil;
+  g.blend_en=d.blend; g.alpha=d.alpha;
+  issue(false,0,{a.x,a.y},{b.x,b.y},{c.x,c.y});
+  g.smooth_en=0; g.tex_en=0; g.blend_en=0;
+}
+static void emit_tex(const SV& a,const SV& b,const SV& c,const DrawT& d){
+  std::vector<CV> poly={cvof(a),cvof(b),cvof(c)};
+  poly=clip_screen(std::move(poly));
+  for(size_t i=1;i+1<poly.size();i++){
+    emit_ev(evof(poly[0]),evof(poly[i]),evof(poly[i+1]),d);
+  }
+}
+static void emit_solid(int col,const SV& a,const SV& b,const SV& c,int blend,int alpha){
+  g.smooth_en=1; g.tex_en=0; g.blend_en=blend; g.alpha=alpha;
+  g.depth=(unsigned short)a.z; g.depth_b=(unsigned short)b.z; g.depth_c=(unsigned short)c.z;
+  g.light_a=a.l; g.light_b=b.l; g.light_c=c.l;
+  g.uw_a=0; g.uw_b=0; g.uw_c=0; g.vw_a=0; g.vw_b=0; g.vw_c=0;
+  g.iw_a=255; g.iw_b=255; g.iw_c=255;
+  issue(false,col,{a.x,a.y},{b.x,b.y},{c.x,c.y});
+  g.smooth_en=0; g.blend_en=0;
+}
+// Textured quad through an affine transform. p0->(u0,v0) p1->(u1,v0) etc.
+static void quad3(const M3& base,V3d p0,V3d p1,V3d p2,V3d p3,V3d n,
+                  int texbase,int ntex,double u0,double v0,double u1,double v1,int bil=1){
+  int l=lit(m_dir(base,vnorm(n)));
+  SV A=proj(m_apply(base,p0),u0,v0,l);
+  SV B=proj(m_apply(base,p1),u1,v0,l);
+  SV C=proj(m_apply(base,p2),u1,v1,l);
+  SV D=proj(m_apply(base,p3),u0,v1,l);
+  DrawT d{texbase,log2v(ntex),bil,1,0,15};
+  emit_tex(A,B,C,d); emit_tex(A,C,D,d);
+}
+static void box(const M3& base,double cx,double cy,double cz,double hx,double hy,double hz,
+                int texbase,int ntex,int bil=1,double u0=0,double v0=0,double u1=-1,double v1=-1){
+  v1 = (v1<0) ? ntex : v1; u1 = (u1<0) ? ntex : u1;
+  static const int faces[6][4]={{0,1,3,2},{4,5,7,6},{0,1,5,4},{2,3,7,6},{0,2,6,4},{1,3,7,5}};
+  static const int fn[6][3]={{0,0,-1},{0,0,1},{0,-1,0},{0,1,0},{-1,0,0},{1,0,0}};
+  V3d P[8];
+  for(int i=0;i<8;i++) P[i]={cx+(i&1?hx:-hx),cy+(i&2?hy:-hy),cz+(i&4?hz:-hz)};
+  for(int f=0;f<6;f++){
+    const int* q=faces[f];
+    V3d n={double(fn[f][0]),double(fn[f][1]),double(fn[f][2])};
+    quad3(base,P[q[0]],P[q[1]],P[q[2]],P[q[3]],n,texbase,ntex,u0,v0,u1,v1,bil);
+  }
+}
+static void cyl_z(const M3& base,double cx,double cy,double z0,double z1,double r,
+                  int sides,int texbase,int ntex){
+  for(int i=0;i<sides;i++){
+    double a0=6.283185307179586*i/sides,a1=6.283185307179586*(i+1)/sides;
+    V3d n={cos((a0+a1)/2),sin((a0+a1)/2),0};
+    V3d p0={cx+r*cos(a0),cy+r*sin(a0),z0},p1={cx+r*cos(a1),cy+r*sin(a1),z0};
+    V3d p2={cx+r*cos(a1),cy+r*sin(a1),z1},p3={cx+r*cos(a0),cy+r*sin(a0),z1};
+    quad3(base,p0,p1,p2,p3,n,texbase,ntex,0,0,ntex,ntex/2,1);
+  }
+  for(int side=0;side<2;side++){
+    double z=side?z1:z0;
+    V3d n={0,0,side?1.0:-1.0};
+    int l=lit(m_dir(base,n));
+    for(int i=0;i<sides;i++){
+      double a0=6.283185307179586*i/sides,a1=6.283185307179586*(i+1)/sides;
+      SV A=proj(m_apply(base,{cx,cy,z}),ntex/2.0,ntex/2.0,l);
+      SV B=proj(m_apply(base,{cx+r*cos(a0),cy+r*sin(a0),z}),ntex/2+ntex/2*cos(a0),ntex/2+ntex/2*sin(a0),l);
+      SV C=proj(m_apply(base,{cx+r*cos(a1),cy+r*sin(a1),z}),ntex/2+ntex/2*cos(a1),ntex/2+ntex/2*sin(a1),l);
+      DrawT d{texbase,log2v(ntex),1,1,0,15};
+      emit_tex(A,B,C,d);
+    }
+  }
+}
+
+// ---------- scene 0: rotating textured cube ----------
+static void sc_cube(double t){
+  wipe(0x0a1020);
+  // perspective floor
+  {
+    M3 id=m_ident();
+    quad3(id,{-3.0,-1.35,2.6},{3.0,-1.35,2.6},{7.2,-1.35,7.6},{-7.2,-1.35,7.6},
+          {0,1,0},B_CHK32,32,0,64,192,0,1);
+  }
+  static const int faces[6][4]={{0,1,3,2},{4,5,7,6},{0,1,5,4},{2,3,7,6},{0,2,6,4},{1,3,7,5}};
+  static const int fn[6][3]={{0,0,-1},{0,0,1},{0,-1,0},{0,1,0},{-1,0,0},{1,0,0}};
+  int tb[6]={B_CHK32,B_BRICK32,B_WOOD32,B_STRIPE32,B_DOTS32,B_CHK32B};
+  double h=0.8;
+  M3 base=m_mul(m_trans(0,0,4.6),m_mul(m_rotx(0.52),m_roty(t)));
+  V3d P[8];
+  for(int i=0;i<8;i++) P[i]={i&1?h:-h,i&2?h:-h,i&4?h:-h};
+  for(int f=0;f<6;f++){
+    const int* q=faces[f];
+    V3d n={double(fn[f][0]),double(fn[f][1]),double(fn[f][2])};
+    quad3(base,P[q[0]],P[q[1]],P[q[2]],P[q[3]],n,tb[f],32,0,0,32,32,1);
+  }
+}
+
+// ---------- scene 1: low-poly textured car ----------
+static void sc_car(double t){
+  wipe(0x8fc7e8);
+  M3 cam=m_mul(m_trans(0,0.18,4.4),m_rotx(-0.30));    // camera looking down at the road
+  // road runs far to the horizon
+  quad3(cam,{-12,-0.62,-4.0},{12,-0.62,-4.0},{28,-0.62,30.0},{-28,-0.62,30.0},
+        {0,1,0},B_ROAD32,32,0,96,224,128,1);
+  // car rotates
+  M3 car=m_mul(cam,m_roty(t));
+  box(car,0,0,0,1.12,0.24,0.50,B_PAINT32,32,1);
+  box(car,-0.18,0.42,0,0.52,0.20,0.43,B_GLASS32,32,1);
+  double wx[2]={-0.70,0.70}, wz[2]={-0.56,0.56};
+  for(int i=0;i<2;i++)for(int j=0;j<2;j++){
+    double z0=wz[j]-0.07,z1=wz[j]+0.07;
+    cyl_z(car,wx[i],-0.34,z0,z1,0.28,10,B_TIRE32,32);
+  }
+}
+
+// ---------- scene 2: textured character with limb swing ----------
+static void sc_character(double t){
+  wipe(0x9fc8e0);
+  M3 id=m_ident();
+  // floor in camera space, running to the horizon
+  quad3(id,{-2.8,-0.95,1.4},{2.8,-0.95,1.4},{36,-0.95,40},{-36,-0.95,40},{0,1,0},B_CHK32,32,0,120,224,0,1);
+  M3 body=m_mul(m_trans(0,-0.95,3.9),m_roty(0.35*sin(t)));
+  double sw=0.62*sin(t*2.0);
+  // torso, head
+  box(body,0,1.04,0,0.30,0.32,0.17,B_SHIRT32,32,1);
+  box(body,0,1.56,0,0.22,0.23,0.22,B_SKIN32,32,1);
+  // face plate (slightly towards camera)
+  quad3(body,{-0.21,1.35,-0.229},{0.21,1.35,-0.229},{0.21,1.77,-0.229},{-0.21,1.77,-0.229},
+        {0,0,-1},B_FACE32,32,0,0,32,32,1);
+  // arms
   for(int i=0;i<2;i++){
-    int k=i?1:-1,offset=int(round(40*sin(t)));
-    auto vertex=[&](int x,int y)->Vertex{
-      return {{120+x,80+y+k*x/5},128+k*(x+offset),185+y};
-    };
-    panel(i?0xff813e:0x38cfff,vertex(-84,-36),vertex(84,-36),
-          vertex(84,36),vertex(-84,36));
+    double sx=i?0.37:-0.37;
+    M3 arm=m_mul(body,m_mul(m_trans(sx,1.30,0),m_rotx(i?-sw:sw)));
+    box(arm,0,-0.27,0,0.09,0.27,0.10,B_SHIRT32,32,1);
+    box(arm,0,-0.63,0,0.08,0.11,0.09,B_SKIN32,32,1);
+  }
+  // legs
+  for(int i=0;i<2;i++){
+    double hx=i?0.15:-0.15;
+    M3 leg=m_mul(body,m_mul(m_trans(hx,0.70,0),m_rotx(i?sw:-sw)));
+    box(leg,0,-0.33,0,0.11,0.33,0.12,B_PANTS32,32,1);
   }
 }
-void waves(double t){
-  auto point=[&](int i,int j)->Vertex{
-    double a=i*.36+t,b=j*.52-t;
-    double h=12*cos(a)+8*sin(b);
-    return {{8+i*7,43+j*5+int(round(h))},220-10*j,
-            int(round(153+55*sin(a)+44*cos(b)))};
-  };
-  for(int j=0;j<16;j++)for(int i=0;i<32;i++)
-    panel((i+j)%2?0x41c9e6:0x3473d5,point(i,j),point(i+1,j),
-          point(i+1,j+1),point(i,j+1));
+
+// ---------- scene 3: textured architectural environment ----------
+static void sc_arch(double t){
+  wipe(0x0d1226);
+  M3 cam=m_mul(m_trans(0,0.1,0),m_rotx(-0.10));
+  // floor tiles running under and beyond the room
+  quad3(cam,{-4.2,-1.05,1.7},{4.2,-1.05,1.7},{24,-1.05,30},{-24,-1.05,30},{0,1,0},B_CHK32,32,0,96,224,0,1);
+  // back wall + side walls
+  quad3(cam,{-5.2,-1.05,8.6},{5.2,-1.05,8.6},{5.2,4.2,8.6},{-5.2,4.2,8.6},{0,0,-1},B_WALL32,32,0,128,104,0,1);
+  quad3(cam,{-5.2,-1.05,1.9},{-5.2,-1.05,8.6},{-5.2,4.2,8.6},{-5.2,4.2,1.9},{1,0,0},B_WALL32,32,0,168,128,0,1);
+  quad3(cam,{5.2,-1.05,8.6},{5.2,-1.05,1.9},{5.2,4.2,1.9},{5.2,4.2,8.6},{-1,0,0},B_WALL32,32,0,168,128,0,1);
+  // ceiling / sky
+  quad3(cam,{-5.2,4.2,8.6},{5.2,4.2,8.6},{5.2,4.2,1.9},{-5.2,4.2,1.9},{0,-1,0},B_BG64,64,0,0,64,64,1);
+  // window with glass on the back wall
+  quad3(cam,{-1.4,0.2,8.55},{1.4,0.2,8.55},{1.4,2.6,8.55},{-1.4,2.6,8.55},{0,0,-1},B_GLASS32,32,0,0,32,32,1);
+  // pillars
+  box(cam,-3.4,0.6,3.3,0.28,1.65,0.28,B_WALL32,32,1);
+  box(cam,3.4,0.6,3.3,0.28,1.65,0.28,B_WALL32,32,1);
+  box(cam,-3.4,0.6,6.3,0.28,1.65,0.28,B_WALL32,32,1);
+  box(cam,3.4,0.6,6.3,0.28,1.65,0.28,B_WALL32,32,1);
+  // a wooden crate
+  M3 crate=m_mul(cam,m_mul(m_trans(1.6,-0.62,4.6),m_mul(m_roty(0.5+t*0.3),m_rotx(0.0))));
+  box(crate,0,0,0,0.42,0.42,0.42,B_WOOD32,32,1);
 }
-void torus(double t){
-  auto point=[&](int i,int j)->Vertex{
-    double a=tau*i/64,b=tau*j/20;
-    double x=cos(a)*(46+19*cos(b)),y=sin(a)*(46+19*cos(b)),z=19*sin(b);
-    double nx=cos(a)*cos(b),ny=sin(a)*cos(b),nz=sin(b);
-    double c=cos(t),s=sin(t);
-    double light=std::max(0.,-.48*(nx*c+nz*s)-.6*ny+.64*(nz*c-nx*s));
-    return {{120+int(round(x*c+z*s)),80+int(round(y))},
-      128-int(round(z*c-x*s)),40+int(round(215*light))};
+
+// ---------- scene 4: transparent overlapping objects ----------
+static void sc_glass(double t){
+  wipe(0x0a1322);
+  // full-screen textured background wall
+  {
+    SV a{0,0,13000,255,0,0,1.0},b{240,0,13000,255,128,0,1.0};
+    SV c{240,160,13000,255,128,128,1.0},d{0,160,13000,255,0,128,1.0};
+    DrawT dt{B_BG64,6,1,1,0,15};
+    emit_tex(a,b,c,dt); emit_tex(a,c,d,dt);
+  }
+  // opaque card behind the glass panes
+  {
+    SV a{52,40,6500,255,0,0,1.0},b{150,40,6500,255,0,0,1.0},c{150,118,6500,255,0,0,1.0},d{52,118,6500,255,0,0,1.0};
+    emit_solid(0x3b6ea5,a,b,c,0,15); emit_solid(0x3b6ea5,a,c,d,0,15);
+  }
+  // rotating translucent quads: red card, green card, textured checker pane
+  auto pane=[&](double cx,double cy,double hw,double hh,double ang,int z,int col,int blend,int alpha){
+    double c=cos(ang),s=sin(ang);
+    auto rot=[&](double x,double y){return std::pair<int,int>{int(lround(cx+x*c-y*s)),int(lround(cy+x*s+y*c))};};
+    auto p0=rot(-hw,-hh),p1=rot(hw,-hh),p2=rot(hw,hh),p3=rot(-hw,hh);
+    SV A{p0.first,p0.second,z,255,0,0,5.0},Bv{p1.first,p1.second,z,255,0,0,5.0};
+    SV C{p2.first,p2.second,z,255,0,0,5.0},D{p3.first,p3.second,z,255,0,0,5.0};
+    emit_solid(col,A,Bv,C,blend,alpha); emit_solid(col,A,C,D,blend,alpha);
   };
-  for(int i=0;i<64;i++)for(int j=0;j<20;j++)
-    panel(i%16<2?0xffb35e:0xab79ff,point(i,j),point(i+1,j),
-          point(i+1,j+1),point(i,j+1));
+  pane(96,84,50,32,0.45+0.25*sin(t),6300,0xd94040,1,6);
+  pane(140,80,46,36,-0.35+0.2*cos(t),6200,0x32c060,1,6);
+  // textured translucent checker pane
+  {
+    double cx=118+14*sin(t*2), cy=78+6*cos(t*2), hw=40, hh=30, ang=0.2*sin(t);
+    double c=cos(ang),s=sin(ang);
+    auto rot=[&](double x,double y,double u,double v){
+      double rx=x*c-y*s, ry=x*s+y*c;
+      return SV{int(lround(cx+rx)),int(lround(cy+ry)),6100,255,u,v,5.0};
+    };
+    SV A=rot(-hw,-hh,0,0),Bv=rot(hw,-hh,64,0),C=rot(hw,hh,64,64),D=rot(-hw,hh,0,64);
+    DrawT d{B_CHK64,6,1,1,1,7};
+    emit_tex(A,Bv,C,d); emit_tex(A,C,D,d);
+  }
+}
+
+// ---------- scene 5: perspective-correct checkerboard test ----------
+static void sc_checker(double t){
+  wipe(0x0b1024);
+  M3 cam=m_mul(m_trans(0,0.1-0.05*sin(t),0),m_mul(m_rotx(-0.30),m_roty(0.12*sin(t))));
+  // big checker floor, repeated, running to a far edge
+  quad3(cam,{-3.0,-1.15,2.0},{3.0,-1.15,2.0},{24.0,-1.15,34.0},{-24.0,-1.15,34.0},{0,1,0},B_CHK64,64,0,224,224,0,1);
+  // two textured cubes resting on the board
+  M3 cube=m_mul(cam,m_mul(m_trans(-0.9,-0.70,4.3),m_roty(t*1.0)));
+  box(cube,0,0,0,0.45,0.45,0.45,B_STRIPE32,32,1);
+  M3 cube2=m_mul(cam,m_mul(m_trans(1.0,-0.70,5.6),m_roty(-t*0.7)));
+  box(cube2,0,0,0,0.45,0.45,0.45,B_BRICK32,32,1);
+}
+
+static void demo_scene(int id,double t){
+  switch(id){
+    case 0: sc_cube(t); break;
+    case 1: sc_car(t); break;
+    case 2: sc_character(t); break;
+    case 3: sc_arch(t); break;
+    case 4: sc_glass(t); break;
+    case 5: sc_checker(t); break;
+  }
 }
 int main(int argc,char** argv){
   require(argc==2,"supply scene index 0..5");
   int id=std::atoi(argv[1]);
+  demo_init();
   g.reset=1;tick();g.reset=0;
-  for(int n=0;n<80;n++){
+  int frames=80;
+  if(const char* e=std::getenv("DASH_FRAMES")) frames=std::atoi(e);
+  if(frames<1||frames>80) frames=80;
+  for(int n=0;n<frames;n++){
     char path[80]; std::snprintf(path,sizeof path,"frames/%03d.ppm",80*id+n);
-    double t=tau*n/80;
-    if(id==0){planet(-cos(t),path);continue;}
-    if(id==4){g.depth=100;scene(int(round(38*sin(t))),int(round(2*cos(3*t))));}
-    else {
-      wipe(0x080e24);
-      switch(id){
-        case 1:spin(t);break;
-        case 2:intersect(t);break;
-        case 3:waves(t);break;
-        case 5:torus(t);break;
-        default:return 1;
-      }
-    }
+    double t=6.283185307179586*n/80;
+    demo_scene(id,t);
     export_frame(path);
   }
+  return 0;
 }
