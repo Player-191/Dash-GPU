@@ -104,4 +104,5 @@ void export_frame(const char *path){
   require(!fclose(f),"write output");
 }
 #include "cube_test.inc"
-int main(){g.reset=1;tick();g.reset=0;tests();depth_tests();scene();export_frame("sunset.ppm");cube_test();}
+#include "lighting.inc"
+int main(){g.reset=1;tick();g.reset=0;tests();depth_tests();scene();export_frame("sunset.ppm");cube_test();crossing();planet(-1,"left.ppm");planet(1,"right.ppm");}
