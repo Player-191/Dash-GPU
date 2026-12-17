@@ -2,6 +2,7 @@
 
 ## v0.5 development · [Lighting and depth pipeline](https://github.com/Player-191/Dash-GPU/commit/10cb9d83858496f11c5c5ab0f68229bb11206e62)
 
+- Added a [Rust crossing test](rust/driver.rs) with a C++ bridge. Both drivers matched across 153,600 pixels. Forced relinking after Rust builds to avoid stale binaries. [Results](evidence/v0.5/rust.txt). No speed benchmark or hardware change.
 - Added interpolated intensity and depth. The CPU supplies vertex lighting. See [simulated planet](evidence/v0.5/lighting.png).
 - All 72 cube frames and 153,600 crossing samples passed. Cube and sunset hashes stayed unchanged. [Test evidence](evidence/v0.5/results.txt)
 - ECP5 mapping uses 13 multipliers and 57 block RAMs versus 4 and 57 previously. Extra pipeline stages increase draw latency. The saved netlist passed a separate structural check after the map log stopped at ABC.

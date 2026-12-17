@@ -8,6 +8,9 @@ void shaded(int color, Vertex a, Vertex b, Vertex c){
   g.smooth_en=0;
 }
 void crossing(){
+  const char* path=std::getenv("DASH_COMPARE_FRAMES");
+  FILE* out=path ? fopen(path,"wb") : nullptr;
+  require(!path || out,"open comparison output");
   // Opposite slopes with a tie at the midpoint. Both winding orders.
   for(int order=0;order<4;order++){
     wipe(0);
@@ -24,9 +27,12 @@ void crossing(){
       bool blue=x>127 || (x==127 && !(order&1));
       int color=blue?0x308bff:0xff8931, expected=0;
       for(int s:{0,8,16}) expected|=((((color>>s)&255)*l+127)/255)<<s;
-      require(readpx(x,y)==(x+y<254?pack(expected):0),"crossing or light mismatch");
+      int pixel=readpx(x,y);
+      if(out){ fputc(pixel&255,out); fputc(pixel>>8,out); }
+      require(pixel==(x+y<254?pack(expected):0),"crossing or light mismatch");
     }
   }
+  if(out) require(!ferror(out) && !fclose(out),"write comparison output");
   puts("PASS 153600 crossing samples including winding, depth ties and light ramp");
 }
 void planet(double direction, const char* name){

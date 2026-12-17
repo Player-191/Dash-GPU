@@ -23,6 +23,19 @@ Run `make test VERILATOR=verilator-cli` with the Verilator Python wheel.
 The two new files are left.ppm and right.ppm. Earlier measurements below
 apply to their named versions.
 
+### Rust simulation driver
+
+Run `make rust-test VERILATOR=verilator-cli` on Linux with stable rustc,
+GNU Make and a C++ compiler. No external Rust crates are required.
+[The driver](rust/driver.rs) controls reset, clears, triangle commands,
+cycle limits and framebuffer checks through a [C++ bridge](rust/bridge.cpp).
+The bridge owns one Verilated model and must be called on one thread.
+
+Run `make rust-compare VERILATOR=verilator-cli` to run both suites and
+compare the four crossing frames as little-endian RGB565. All 307,200
+bytes matched in the [recorded run](evidence/v0.5/rust.txt).
+The cube, planet and random raster drivers still use C++.
+
 ## v0.4 baseline
 
 A SystemVerilog triangle rasterizer with a 240 × 160 color buffer and an 8-bit depth buffer.
