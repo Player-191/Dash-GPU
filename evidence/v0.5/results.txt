@@ -1,0 +1,41 @@
+Dash-GPU v0.5 development, simulation and synthesis only
+Verilator Python distribution 5.38.0, g++ 14.2.0, GNU Make 4.4.1
+make test VERILATOR=verilator-cli
+PASS 255 triangles, 1266954 accepted pixels
+PASS 65536 read addresses and 38400 post-reset pixels
+PASS depth order, ties, pipeline drain, far plane, depth clear
+PASS 36 cube orientations x two face orders
+PASS 153600 crossing samples including winding, depth ties and light ramp
+
+YoWASP Yosys 0.72.0.0.post1310
+make synth YOSYS=yowasp-yosys
+Warning: Replacing memory \sy with list of registers. See raster.sv:80
+Warning: Replacing memory \sx with list of registers. See raster.sv:79
+Warning: Replacing memory \row with list of registers. See raster.sv:78
+Warning: Replacing memory \e with list of registers. See raster.sv:78
+Warning: Replacing memory \vy with list of registers. See raster.sv:64
+Warning: Replacing memory \vx with list of registers. See raster.sv:63
+Warning: Replacing memory \address_pipe with list of registers. See gpu.sv:74
+Warning: Replacing memory \quotient with list of registers. See gpu.sv:108
+Warning: Replacing memory \rem with list of registers. See gpu.sv:107
+Found and reported 0 problems.
+Found and reported 0 problems.
+make map YOSYS=yowasp-yosys
+Output log ended at ABC9. Reopened gpu.json independently:
+yowasp-yosys -p 'read_json gpu.json; hierarchy -top gpu; check -assert; stat'
+Found and reported 0 problems.
+      460   CCU2C
+       57   DP16KD
+     1826   LUT4
+       13   MULT18X18D
+     1100   TRELLIS_FF
+No place-and-route, clock estimate or physical measurements.
+convert left.ppm right.ppm +append PNG24:evidence/v0.5/lighting.png
+Decoded RGB bytes matched the concatenated simulator frames. Native resolution.
+e077e05a0f07a59c8eca0c8ce094ae10b6bf7681f58e09ec61cb5f5e0568d1b7  cube.ppm
+43b50756c43911bc7c02cb458358f0388ce8f5de892048f44f1e45bc801cc49a  left.ppm
+192be13a2a61fb6666130017c2965a8a7c3aa3dbd67fb2e8ea2aa64b7b9f6ad6  right.ppm
+98bb671f6f7f13fb8520f304caf4643fda3caaf98a947bf1d7000fc0569e20b9  sunset.ppm
+d9b72171739c13839a8df6019c4be20dc3b192bbbb590489a85623c11ad260d4  evidence/v0.5/lighting.png
+make stress VERILATOR=verilator-cli
+./obj_dir/Vraster 100000

@@ -1,4 +1,29 @@
-# Dash-GPU v0.4
+# Dash-GPU v0.5 development
+
+![Left and right lighting in simulated RGB565 readback](evidence/v0.5/lighting.png)
+
+Two native 240 × 160 framebuffer readbacks side by side, with no scaling.
+The C++ host supplies an orthographic mesh and computes ambient plus
+directional diffuse light per sphere vertex. The rings have fixed intensity.
+The SystemVerilog datapath computes barycentric depth and brightness at
+each covered pixel, modulates RGB, and depth-tests before writing RGB565.
+See [lighting tests](lighting.inc) and [verification log](evidence/v0.5/results.txt).
+
+Set `smooth_en=1` and provide `depth`, `depth_b`, `depth_c` and
+`light_a`, `light_b`, `light_c` with the three vertices at start.
+With `smooth_en=0`, depth is constant and light is 255. Connect this new
+input explicitly in existing designs. Each interpolator divides the weighted
+sum by twice the area, rounding down. Brightness scales RGB by light/255,
+rounded to nearest. Both interpolators use a registered sum and eight
+division stages. The raster can issue one sample per clock. The next draw
+waits for pending writes to drain. This costs latency and extra arithmetic.
+No perspective correction, texture mapping, shadows or on-chip light vectors.
+
+Run `make test VERILATOR=verilator-cli` with the Verilator Python wheel.
+The two new files are left.ppm and right.ppm. Earlier measurements below
+apply to their named versions.
+
+## v0.4 baseline
 
 A SystemVerilog triangle rasterizer with a 240 × 160 color buffer and an 8-bit depth buffer.
 
@@ -42,7 +67,7 @@ of every output location with an independent floating-point coverage test,
 duplicate detection and RGB checks. The default v0.4 run passes with 1,266,954 pixel
 transfers. Run `make stress` for 100,000 random triangles plus directed tests.
 The raster module feeds the framebuffer below.
-Shading and texture sampling are not yet implemented.
+The v0.4 core uses flat color.
 
 Dash-GPU is developed in public at https://github.com/Player-191/Dash-GPU.
 
@@ -109,4 +134,3 @@ and projects them orthographically. The RTL receives twelve triangles
 with one depth per face. The test checks 36 orientations, each submitted
 in forward and reverse face order, against a CPU reference that tests
 the visible quadrilaterals directly. This covers convex cubes only.
-

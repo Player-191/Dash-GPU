@@ -1,5 +1,12 @@
 # Dash-GPU version history
 
+## v0.5 development · [Lighting and depth pipeline](https://github.com/Player-191/Dash-GPU/commit/10cb9d83858496f11c5c5ab0f68229bb11206e62)
+
+- Added interpolated intensity and depth. The CPU supplies vertex lighting. See [simulated planet](evidence/v0.5/lighting.png).
+- All 72 cube frames and 153,600 crossing samples passed. Cube and sunset hashes stayed unchanged. [Test evidence](evidence/v0.5/results.txt)
+- ECP5 mapping uses 13 multipliers and 57 block RAMs versus 4 and 57 previously. Extra pipeline stages increase draw latency. The saved netlist passed a separate structural check after the map log stopped at ABC.
+- No functional test failures observed. Placement, timing, physical board tests and on-chip lighting calculations remain open.
+
 The links point to the code at each milestone on GitHub. All image checks so far ran in simulation.
 
 ## [v0.4](https://github.com/Player-191/Dash-GPU/commit/4882d5d6a2c35ed01039df78d4369484a492c112) · Smaller triangle setup circuit
