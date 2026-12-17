@@ -1,0 +1,12 @@
+rustc 1.100.1 (20ddd0171 2026-11-25)
+Verilator 5.38.0 (Python wheel), g++ 14.2.0, GNU Make 4.4.1
+make rust-compare VERILATOR=verilator-cli
+PASS Rust crossing test: 153600 pixels
+PASS 255 triangles, 1266954 accepted pixels
+PASS 65536 read addresses and 38400 post-reset pixels
+PASS depth order, ties, pipeline drain, far plane, depth clear
+PASS 36 cube orientations x two face orders
+PASS 153600 crossing samples including winding, depth ties and light ramp
+cmp obj_rust/cpp.rgb565 obj_rust/rust.rgb565
+4fb993efcb87b17aba58f72ff9d2def25fe83b7e23c9c73a8b4cd8ffa9da9a7d  obj_rust/cpp.rgb565
+4fb993efcb87b17aba58f72ff9d2def25fe83b7e23c9c73a8b4cd8ffa9da9a7d  obj_rust/rust.rgb565

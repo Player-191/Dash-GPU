@@ -3,6 +3,7 @@ module raster(
  input logic clk, reset, start, ready,
  input logic [7:0] ax,ay,bx,by,cx,cy,
  input logic [23:0] color,
+ output logic [16:0] wa,wb,wc,area2,
  output logic busy,valid,done,
  output logic [7:0] x,y,
  output logic [23:0] rgb
@@ -22,6 +23,12 @@ module raster(
  logic signed [18:0] e[0:2],row[0:2];
  logic signed [9:0] sx[0:2],sy[0:2];
  logic flip;
+ // Undo the top-left coverage bias before using the edges as weights.
+ // For covered samples the three values sum to twice the unsigned area.
+ logic [2:0] bias;
+ assign wa=e[1][16:0]+17'(bias[1]);
+ assign wb=e[2][16:0]+17'(bias[2]);
+ assign wc=e[0][16:0]+17'(bias[0]);
  logic [7:0] x1,x2,y1,y2;
  logic signed [8:0] dx,dy;
  logic signed [9:0] px,py;
@@ -60,12 +67,14 @@ module raster(
      end
      AREA: begin
        flip<=cross_value<0;
+       area2<=cross_value<0 ? -cross_value[16:0] : cross_value[16:0];
        if(cross_value==0) begin state<=IDLE; done<=1; end
        else state<=EDGE0;
      end
      EDGE0,EDGE1,EDGE2: begin
        state<=state+1'b1;
        for(int i=0;i<3;i++) if(state==3'(i+2)) begin
+         bias[i]<=((dy<0 || (dy==0 && dx>0))==flip);
          e[i]<=initial_edge; row[i]<=initial_edge;
          sx[i]<=flip ? $signed({dy,1'b0}) : -$signed({dy,1'b0});
          sy[i]<=flip ? -$signed({dx,1'b0}) : $signed({dx,1'b0});

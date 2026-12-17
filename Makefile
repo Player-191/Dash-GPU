@@ -22,3 +22,25 @@ map:
 	$(YOSYS) -p 'read_verilog -sv raster.sv gpu.sv; synth_ecp5 -top gpu -json gpu.json; check -assert; stat'
 route: map
 	$(NEXTPNR) --85k --package CABGA381 --speed 6 --json gpu.json --freq 25 --seed $(SEED) --lpf-allow-unconstrained
+
+RUSTC ?= rustc
+.PHONY: rust-test
+rust-test:
+	mkdir -p obj_rust
+	$(RUSTC) --edition=2021 --crate-type staticlib -C opt-level=2 -C panic=abort rust/driver.rs -o obj_rust/libdriver.a
+	# Verilator lists the Rust archive only as a linker input. Force relinking.
+	rm -f obj_rust/Vgpu
+	$(VERILATOR) $(FLAGS) --Mdir obj_rust --top-module gpu gpu.sv raster.sv rust/bridge.cpp $(abspath obj_rust/libdriver.a) -LDFLAGS "-ldl -lm"
+	./obj_rust/Vgpu
+
+.PHONY: rust-compare
+rust-compare: rust-test
+	DASH_COMPARE_FRAMES=obj_rust/cpp.rgb565 $(MAKE) test
+	cmp obj_rust/cpp.rgb565 obj_rust/rust.rgb565
+	sha256sum obj_rust/*.rgb565
+
+.PHONY: demo
+demo:
+	mkdir -p frames
+	$(VERILATOR) $(FLAGS) --Mdir obj_demo --top-module gpu gpu.sv raster.sv frame.cpp -CFLAGS "-DDASH_DEMO"
+	seq 0 5 | xargs -P 3 -n 1 ./obj_demo/Vgpu

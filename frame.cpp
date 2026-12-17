@@ -67,7 +67,7 @@ void depth_tests(){
   require(readpx(239,159)==pack(0xff0000),"clear did not restore depth");
   puts("PASS depth order, ties, pipeline drain, far plane, depth clear");
 }
-void scene(){
+void scene(int dx=0,int dy=0){
   wipe(0xffb680);
   auto sun=[](int i){double a=i*3.141592653589793/16;
     return P{167+int(round(26*cos(a))),59+int(round(26*sin(a)))};};
@@ -90,9 +90,9 @@ void scene(){
     for(int k=0;k<3;k++)tri(0x182444,{x,y-h+k*9},{x-6-k*2,y-h/2+k*9+8},{x+6+k*2,y-h/2+k*9+8});
     quad(0x182444,{x-1,y-18},{x+2,y-18},{x+2,y+9},{x-1,y+9});
   }
-  tri(0xffedd2,{114,79},{96,112},{114,112});
-  tri(0xff8758,{117,91},{117,112},{130,112});
-  quad(0x182444,{91,114},{133,114},{125,120},{99,120});
+  tri(0xffedd2,{114+dx,79+dy},{96+dx,112+dy},{114+dx,112+dy});
+  tri(0xff8758,{117+dx,91+dy},{117+dx,112+dy},{130+dx,112+dy});
+  quad(0x182444,{91+dx,114+dy},{133+dx,114+dy},{125+dx,120+dy},{99+dx,120+dy});
 }
 void export_frame(const char *path){
   FILE *f=fopen(path,"wb");require(f,"open output");
@@ -104,4 +104,9 @@ void export_frame(const char *path){
   require(!fclose(f),"write output");
 }
 #include "cube_test.inc"
-int main(){g.reset=1;tick();g.reset=0;tests();depth_tests();scene();export_frame("sunset.ppm");cube_test();}
+#include "lighting.inc"
+#ifdef DASH_DEMO
+#include "demo.inc"
+#else
+int main(){g.reset=1;tick();g.reset=0;tests();depth_tests();scene();export_frame("sunset.ppm");cube_test();crossing();planet(-1,"left.ppm");planet(1,"right.ppm");}
+#endif
