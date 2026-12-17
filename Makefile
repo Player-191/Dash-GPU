@@ -12,3 +12,13 @@ YOSYS ?= yosys
 .PHONY: synth
 synth:
 	$(YOSYS) -p 'read_verilog -sv raster.sv gpu.sv; synth -top gpu -run begin:fine; check -assert; stat'
+
+.PHONY: stress map route
+NEXTPNR ?= nextpnr-ecp5
+SEED ?= 1
+stress: core
+	./obj_dir/Vraster 100000
+map:
+	$(YOSYS) -p 'read_verilog -sv raster.sv gpu.sv; synth_ecp5 -top gpu -json gpu.json; check -assert; stat'
+route: map
+	$(NEXTPNR) --85k --package CABGA381 --speed 6 --json gpu.json --freq 25 --seed $(SEED) --lpf-allow-unconstrained

@@ -1,4 +1,4 @@
-# Dash-GPU v0.3
+# Dash-GPU v0.4
 
 First prototype of a flat-color triangle rasterizer in SystemVerilog.
 Run `make test` with Verilator 5, GNU Make and a C++ compiler.
@@ -17,16 +17,16 @@ after completion, including for zero-area inputs which produce no pixels.
 Both vertex orders work. The engine checks one candidate per unstalled
 clock in the bounding box at pixel centers, using top-left edge ownership.
 Maximum pixel index is 254 because vertices are integer boundaries.
-Setup uses combinational products. Scan steps use additions.
+Setup takes four cycles for nondegenerate triangles. Scan steps use additions.
 
 ## Verification
 
 Five directed and 250 seeded random triangles, random stalls, comparison
 of every output location with an independent floating-point coverage test,
-duplicate detection and RGB checks. Initial run passed with 1,208,207 pixel
-transfers. This is simulation only. No FPGA timing, resource or FPS results.
+duplicate detection and RGB checks. The default v0.4 run passes with 1,266,954 pixel
+transfers. Run `make stress` for 100,000 random triangles plus directed tests.
 The raster module feeds the framebuffer below.
-It does not yet implement depth testing, shading or texture sampling.
+Shading and texture sampling are not yet implemented.
 
 Dash-GPU is developed in public at https://github.com/Player-191/Dash-GPU.
 
@@ -58,3 +58,30 @@ or equal comparison. One final drain cycle prevents back-to-back draws
 from observing stale depth. This supports layered scenes, but cannot
 resolve two intersecting surfaces within a triangle. The tests cover
 overlap in reverse order, equal depths, clear, and single-pixel hazards.
+
+## v0.4 • Shared setup arithmetic
+
+The setup unit evaluates area and three initial edges on successive clocks.
+Scanout still visits one candidate per unstalled cycle. The largest absolute
+biased edge value is bounded by 2 × 255 × 511 + 1 = 260,611, within the
+signed 19-bit range. Geometry and backpressure now use separate random
+streams, so setup latency changes cannot silently change test geometry.
+
+Run `make route` with Yosys and nextpnr-ecp5 for a **virtual fit study** on
+LFE5U-85F, CABGA381, speed grade 6, at a requested 25 MHz. This is a raw
+module with automatically placed pins. The build does not generate a
+board-ready bitstream. Reported clock estimates only cover register paths.
+A board needs pin assignments, I/O timing, a clock, and a host interface.
+
+| Seed 1 | DSP blocks | Block RAMs | Flip-flops | Combinational cells | Internal clock estimate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| v0.3 | 24 | 57 | 512 | 2196 | 65.93 MHz |
+| v0.4 | 4 | 57 | 431 | 1857 | 43.37 MHz |
+
+The new version trades some internal clock margin for fewer multipliers.
+The longest estimated input-to-register delay also changed from 42.19 ns
+to 17.84 ns. Tools used were Yosys 0.72 and nextpnr-ecp5 0.11.1.
+
+Seeds 2 and 3 estimated 41.63 MHz and 44.27 MHz respectively.
+The v0.4 stress run passed 100,005 triangles and 499,271,138 accepted
+pixels, including randomized output stalls. These are simulated results.
