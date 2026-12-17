@@ -1,4 +1,24 @@
-# Dash-GPU v0.5 development
+# Dash-GPU v0.5 simulation
+
+![Six simulated scenes](evidence/v0.5/scenes.png)
+
+Native 240 × 160 frames in playback order. The host generates geometry,
+motion and vertex lighting. The RTL rasterizes each scene and writes the
+framebuffer. The six demos cover a ringed planet, rotating cube, crossing
+planes, wave mesh, sunset sail and spinning torus.
+
+Run `make demo VERILATOR=verilator-cli` to render 480 PPM files and
+`python3 reel.py` to create Dash-GPU-v0.5.mp4 on Linux with FFmpeg,
+libx264, drawtext and DejaVu fonts. The video adds labels outside a 4×
+nearest-neighbor viewport. Playback at 20 fps is an editing choice.
+
+All three virtual ECP5 layouts passed the 25 MHz internal target.
+Final estimates were 42.10, 38.97 and 42.72 MHz. The design uses 13 DSP
+blocks, 57 block RAMs, 1,100 flip-flops and 2,992 combinational cells
+(seed 1). Pin locations and external timing remain unconstrained.
+[Reproduction and results](evidence/v0.5/demo.txt)
+
+## Shading and depth
 
 ![Left and right lighting in simulated RGB565 readback](evidence/v0.5/lighting.png)
 

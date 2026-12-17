@@ -1,0 +1,45 @@
+Virtual LFE5U-85F CABGA381 speed grade 6, automatic pins, internal paths only
+YoWASP nextpnr-ecp5 0.11.1.0.post826, Yosys 0.72, Verilator 5.38.0
+make map YOSYS=yowasp-yosys
+yowasp-nextpnr-ecp5 --85k --package CABGA381 --speed 6 --json gpu.json --freq 25 --seed 1 --lpf-allow-unconstrained
+Info: 	              DP16KD:      57/    208    27%
+Info: 	          MULT18X18D:      13/    156     8%
+Info: 	          TRELLIS_FF:    1100/  83640     1%
+Info: 	        TRELLIS_COMB:    2992/  83640     3%
+Info: Max frequency for clock '$glbnet$clk$TRELLIS_IO_IN': 42.10 MHz (PASS at 25.00 MHz)
+Info: Max delay <async>                           -> posedge $glbnet$clk$TRELLIS_IO_IN: 17.48 ns
+Info: Max delay posedge $glbnet$clk$TRELLIS_IO_IN -> <async>                          : 19.18 ns
+Info: Program finished normally.
+yowasp-nextpnr-ecp5 --85k --package CABGA381 --speed 6 --json gpu.json --freq 25 --seed 2 --lpf-allow-unconstrained
+Info: 	              DP16KD:      57/    208    27%
+Info: 	          MULT18X18D:      13/    156     8%
+Info: 	          TRELLIS_FF:    1100/  83640     1%
+Info: 	        TRELLIS_COMB:    2992/  83640     3%
+Info: Max frequency for clock '$glbnet$clk$TRELLIS_IO_IN': 38.97 MHz (PASS at 25.00 MHz)
+Info: Max delay <async>                           -> posedge $glbnet$clk$TRELLIS_IO_IN: 19.92 ns
+Info: Max delay posedge $glbnet$clk$TRELLIS_IO_IN -> <async>                          : 20.90 ns
+Info: Program finished normally.
+yowasp-nextpnr-ecp5 --85k --package CABGA381 --speed 6 --json gpu.json --freq 25 --seed 3 --lpf-allow-unconstrained
+Info: 	              DP16KD:      57/    208    27%
+Info: 	          MULT18X18D:      13/    156     8%
+Info: 	          TRELLIS_FF:    1100/  83640     1%
+Info: 	        TRELLIS_COMB:    2992/  83640     3%
+Info: Max frequency for clock '$glbnet$clk$TRELLIS_IO_IN': 42.72 MHz (PASS at 25.00 MHz)
+Info: Max delay <async>                           -> posedge $glbnet$clk$TRELLIS_IO_IN: 17.00 ns
+Info: Max delay posedge $glbnet$clk$TRELLIS_IO_IN -> <async>                          : 22.13 ns
+Info: Program finished normally.
+make rust-compare VERILATOR=verilator-cli
+PASS Rust crossing test: 153600 pixels
+PASS 255 triangles, 1266954 accepted pixels
+PASS 65536 read addresses and 38400 post-reset pixels
+PASS depth order, ties, pipeline drain, far plane, depth clear
+PASS 36 cube orientations x two face orders
+PASS 153600 crossing samples including winding, depth ties and light ramp
+make demo VERILATOR=verilator-cli
+sha256sum frames/*.ppm | sha256sum
+15baf88cb4d3be2265347e49f6ad3ab27d62d3867c77afae859897b7e77f0ae9  -
+python3 reel.py (FFmpeg 7.1.6, 480 frames at 20 fps, 24 seconds)
+Native contact sheet tiles matched frames 010 089 170 250 330 410 byte for byte.
+Frames 000 and 040 matched left.ppm and right.ppm. All 480 encoded viewport crops compared to 4x sources, mean SSIM 0.99881.
+35796d4d62ce86b833c5c02b04c63df8926f4b963a9c0145518dd099efa5a4bb  evidence/v0.5/scenes.png
+5c6452fd28977d1c90eb5b1f17719879de5ad92c7027156e4da90685479a4dbf  Dash-GPU-v0.5.mp4
