@@ -38,7 +38,7 @@ module gpu #(
  localparam integer FE=33;
  localparam [AW-1:0] WC=AW'(W), LAST=AW'(FB-1);
  localparam [9:0] W10=10'(W), H10=10'(H);
- localparam [2:0] IDLE=0, CHECK=1, TEX=2, SHADE=3, WRITE=4;
+ localparam [2:0] IDLE=0, CHECK=1, TEX=2, SHADE=3, SHADE2=4, WRITE=5;
  logic [15:0] pixels[0:FB-1];
  logic [15:0] zbuf[0:FB-1];
  logic [15:0] fill;
@@ -132,6 +132,7 @@ module gpu #(
  logic [2:0] req_idx,rx_cnt;
  wire [2:0] nreq=bil_r?3'd4:3'd1;
  logic [7:0] src_r,src_g,src_b;
+ logic [7:0] fsh_r,fsh_g,fsh_b;
 
  // fast path: untextured or nearest draws flow one pixel per clock.
  // Stage R holds the synchronous pixel/depth read and its metadata; two
@@ -284,8 +285,14 @@ module gpu #(
            if(rx_cnt+3'd1==nreq) state<=SHADE;
          end
        end
+       // Split filtering and light modulation so the bilerp multipliers
+       // and the shade multipliers are not in one clock path.
        SHADE: begin
-         src_r<=shade(cr,plight); src_g<=shade(cg,plight); src_b<=shade(cb,plight);
+         fsh_r<=cr; fsh_g<=cg; fsh_b<=cb;
+         state<=SHADE2;
+       end
+       SHADE2: begin
+         src_r<=shade(fsh_r,plight); src_g<=shade(fsh_g,plight); src_b<=shade(fsh_b,plight);
          state<=WRITE;
        end
        WRITE: state<=IDLE;
