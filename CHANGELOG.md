@@ -1,6 +1,6 @@
 # Dash-GPU version history
 
-## v0.6 simulation · Texture mapping and 16-bit memory architecture
+## v0.6 simulation · [Texture mapping and 16-bit memory architecture](https://github.com/Player-191/Dash-GPU/commit/823aaf4edcdc79c0ba346d8944d82044092ad120)
 
 - **Changed** — Added a perspective-correct textured fragment path: per-vertex
   U/w, V/w and 1/w encoding, five 16-stage interpolators, two 16-stage 24/8
