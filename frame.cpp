@@ -94,8 +94,8 @@ void scene(){
   tri(0xff8758,{117,91},{117,112},{130,112});
   quad(0x182444,{91,114},{133,114},{125,120},{99,120});
 }
-void export_frame(){
-  FILE *f=fopen("sunset.ppm","wb");require(f,"open output");
+void export_frame(const char *path){
+  FILE *f=fopen(path,"wb");require(f,"open output");
   fprintf(f,"P6\n%d %d\n255\n",W,H);
   for(int y=0;y<H;y++)for(int x=0;x<W;x++){
     int v=readpx(x,y);
@@ -103,4 +103,5 @@ void export_frame(){
   }
   require(!fclose(f),"write output");
 }
-int main(){g.reset=1;tick();g.reset=0;tests();depth_tests();scene();export_frame();}
+#include "cube_test.inc"
+int main(){g.reset=1;tick();g.reset=0;tests();depth_tests();scene();export_frame("sunset.ppm");cube_test();}

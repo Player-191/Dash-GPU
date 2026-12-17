@@ -85,3 +85,12 @@ to 17.84 ns. Tools used were Yosys 0.72 and nextpnr-ecp5 0.11.1.
 Seeds 2 and 3 estimated 41.63 MHz and 44.27 MHz respectively.
 The v0.4 stress run passed 100,005 triangles and 499,271,138 accepted
 pixels, including randomized output stalls. These are simulated results.
+
+### Cube regression
+
+Run `make frame` to generate cube.ppm. The host rotates eight vertices
+and projects them orthographically. The RTL receives twelve triangles
+with one depth per face. The test checks 36 orientations, each submitted
+in forward and reverse face order, against a CPU reference that tests
+the visible quadrilaterals directly. This covers convex cubes only.
+
