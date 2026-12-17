@@ -4,20 +4,46 @@
 #include <cmath>
 #include <algorithm>
 #include <vector>
+#include <deque>
+#include <cstdint>
 Vgpu g;
 struct P{int x,y;};
 constexpr int W=240,H=160;
 void require(bool ok,const char* msg){
   if(!ok){fprintf(stderr,"FAIL: %s\n",msg);exit(1);}
 }
-void tick(){g.clk=1;g.eval();g.clk=0;g.eval();}
+// External texture memory model: one request port, serialised in-order
+// responses with a fixed latency. Requests sampled at the end of a clock
+// are answered at the start of the tick LAT ticks later.
+struct TexMem {
+  std::vector<uint16_t> mem;
+  struct Pend { long long due; uint16_t d; };
+  std::deque<Pend> q;
+  long long cycle=0;
+  int latency=4;
+  TexMem():mem(1<<18,0){}
+  void load(int base,const std::vector<uint16_t>& tex){
+    for(size_t i=0;i<tex.size();i++) mem[base+i]=tex[i];
+  }
+  void begin(Vgpu& d){
+    d.tex_ok=1;
+    if(!q.empty() && q.front().due==cycle){ d.tex_rsp=1; d.tex_data=q.front().d; q.pop_front(); }
+    else { d.tex_rsp=0; d.tex_data=0; }
+  }
+  void end(Vgpu& d){
+    if(d.tex_req && d.tex_ok) q.push_back({cycle+latency, mem[d.tex_addr & ((1<<18)-1)]});
+    cycle++;
+  }
+};
+TexMem tm;
+void tick(){tm.begin(g);g.clk=1;g.eval();g.clk=0;g.eval();tm.end(g);}
 int pack(int c){return ((c>>8)&0xf800)|((c>>5)&0x7e0)|((c>>3)&31);}
 int issue(bool clear,int col,P a={},P b={},P c={}){
   require(!g.busy,"command while busy");
   g.clear=clear;g.color=col;g.ax=a.x;g.ay=a.y;g.bx=b.x;g.by=b.y;g.cx=c.x;g.cy=c.y;
   g.start=1;tick();g.start=0;g.color=0;
   int cycles=0;
-  while(!g.done){require(g.busy && ++cycles<70000,"timeout");tick();}
+  while(!g.done){require(g.busy && ++cycles<4000000,"timeout");tick();}
   require(!g.busy,"early done");
   return cycles;
 }
@@ -55,8 +81,6 @@ void depth_tests(){
     require(readpx(x,y)==pack(c),"depth test or equal-depth tie");
   }
   wipe(0);
-  // Single pixel in last candidate slot. Next command immediately tries
-  // to overwrite the exact same address from farther away.
   g.depth=0;
   tri(0xffffff,{239,159},{240,159},{240,160});
   g.depth=255;
@@ -105,8 +129,9 @@ void export_frame(const char *path){
 }
 #include "cube_test.inc"
 #include "lighting.inc"
+#include "texture.inc"
 #ifdef DASH_DEMO
 #include "demo.inc"
 #else
-int main(){g.reset=1;tick();g.reset=0;tests();depth_tests();scene();export_frame("sunset.ppm");cube_test();crossing();planet(-1,"left.ppm");planet(1,"right.ppm");}
+int main(){g.reset=1;tick();g.reset=0;tests();depth_tests();scene();export_frame("sunset.ppm");cube_test();crossing();planet(-1,"left.ppm");planet(1,"right.ppm");texture_tests();}
 #endif

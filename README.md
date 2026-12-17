@@ -1,16 +1,134 @@
-# Dash-GPU v0.5 simulation
+# Dash-GPU v0.6 simulation
 
-![Six simulated scenes](evidence/v0.5/scenes.png)
+![Six simulated scenes](evidence/v0.6/scenes.svg)
+
+Native 240 × 160 frames from the v0.6 demo reel, shown as 2× nearest
+enlargements. The host generates geometry, moves the camera, computes
+vertex lighting and encodes UV/w. The RTL rasterizes each scene,
+interpolates depth, light and perspective-correct texture coordinates,
+samples RGB565 textures (nearest or bilinear), tests 16-bit depth, blends
+4-bit alpha and writes the framebuffer. The six demos are a rotating
+textured cube, a low-poly car, a character model, an architectural room,
+transparent overlapping panes and a perspective checkerboard floor.
+
+Run `make demo VERILATOR=verilator-cli` to render 480 PPM files and
+`python3 reel.py` to create Dash-GPU-v0.6.mp4 with FFmpeg, libx264,
+drawtext and DejaVu fonts. Playback at 20 fps is an editing choice.
+[Reproduction and results](evidence/v0.6/demo.txt)
+
+Run `make test VERILATOR=verilator-cli` for the full verification suite.
+With the Verilator Python wheel use `VERILATOR=verilator-cli` everywhere
+below. [Test results and hashes](evidence/v0.6/results.txt)
+
+## v0.6 • Texture mapping and memory architecture
+
+### Textured fragment path
+
+Each textured draw supplies per-vertex `uw`, `vw` (16-bit, U/w and V/w
+encoded in 8.8 fixed point) and `iw` (8-bit, 255/w), plus the texture
+base, log2 size (1..256 square), wrap mode (repeat or clamp), filter
+(nearest or bilinear), 4-bit alpha and blend enable. Five 16-stage
+interpolators share the raster weights for depth, light, `iw`, `uw` and
+`vw`. Two 16-stage 24/8 dividers recover U and V in 8.8 fixed point.
+The host encodes a vertex as:
+
+- `U_fix = round(u * 256) mod 65536` (u in texels, below 256)
+- `iw = clamp(round(255 / w), 0, 255)`
+- `uw = (U_fix * iw + 128) >> 8`, and likewise for `vw`, `V_fix`
+
+The RTL computes `Nu = floor(Σ w_i·uw_i / area2)`,
+`D = floor(Σ w_i·(iw_i << 8) / area2) >> 8`, then
+`U = D ? floor((Nu << 8) / D) : 0`, and likewise for V.
+`U >> 8` is the texel index and `U & 255` the 8-bit fraction.
+Nearest sampling reads the texel at `(u, v)` after wrapping or clamping.
+Bilinear sampling reads the four neighbours and blends with the
+documented fixed-point rounding:
+`top = c00·(256-fu) + c10·fu`, `acc = top·(256-fv) + bot·fv + 32768`,
+result `acc >> 16`. Texels are RGB565 expanded to 8-bit channels by bit
+replication. Interpolated light scales each channel with the existing
+round-to-nearest /255 multiplier; 4-bit alpha blends with
+`out = (src·a5 + dst·(16-a5) + 8) >> 4` where `a5 = 16` for alpha 15.
+
+Depth is 16-bit and clears to 0xFFFF. Depth, light and texture
+interpolation are all enabled by `smooth_en=1` for textured draws; with
+`smooth_en=0` depth stays constant and light 255 as in v0.5, while the
+UV/1/w interpolation for `tex_en=1` still uses the vertex values.
+Untextured draws still use `color` and the same light path as v0.5,
+pixel-identical (existing cube, light and sunset hashes are unchanged).
+
+### External texture memory
+
+Texels come from a request port: `tex_req`, `tex_addr[17:0]`, accepted
+with `tex_ok`, and answered in order on `tex_rsp`/`tex_data[15:0]`.
+The simulation memory model serialises requests and answers each one
+four ticks after it is presented; the stage alignment assumes that fixed
+latency. Two of the demos (and all texture tests) exercise arbitrary
+wrap/clamp and bilinear fetches; there is no texture cache yet, and a
+real memory with variable latency would need a response queue.
+
+### Throughput paths
+
+Untextured and nearest-textured draws use a static pipeline that accepts
+one covered pixel per clock, the same rate as the v0.5 scan. Bilinear
+draws use a multi-cycle back end that issues four texel requests and
+pauses raster scanout while it waits; measured throughput is roughly one
+pixel per 8–10 clocks. The v0.6 demos use bilinear filtering throughout.
+Parallel fragment processing and texture caching are v0.7 work.
+
+### Resolution and memory
+
+The raster core now uses 10-bit vertices, edges and weights (twice the
+largest box area is 2,093,058 < 2^21). `W` and `H` are module
+parameters; `make test480` rebuilds the GPU at 640 × 480 and runs the
+texture and clipping suite at that size. The framebuffer and 16-bit
+depth buffer each use one synchronous read port and one write port, so
+Yosys inferred 76 DP16KD blocks (`mapping memory gpu.pixels/zbuf via
+$__DP16KD_`). At 640 × 480 the internal buffers alone would need
+600 KiB + 600 KiB, which does not fit on-chip; an external framebuffer
+interface is still open work.
+
+## Synthesis and virtual fit
+
+`make map YOSYS=yowasp-yosys` maps the design for ECP5 with 0 reported
+problems (Yosys 0.72):
+
+| Design | DSP blocks | Block RAMs | Flip-flops | LUT4 | CCU2C | Internal clock estimate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| v0.5 (seed 1 route) | 13 | 57 | 1,100 | — (2,992 comb) | — | 42.10 MHz |
+| v0.6 (map only) | 72 | 76 | 6,120 | 5,216 | 1,888 | no route completed |
+
+`make route` did not complete for v0.6: the current top-level port list
+needs 386 I/O cells and the fitted device has 365 available
+(`TRELLIS_IO 386/365 105%`), so nextpnr-ecp5 stops at I/O placement. This
+is the next interface task: a pin-efficient command/data interface such
+as a memory-mapped register port or a narrow command FIFO, which a real
+board needs anyway. v0.6 has **no** clock estimate, no place-and-route
+and no physical measurement. The map numbers are synthesis estimates
+only. Evidence: [results](evidence/v0.6/results.txt).
+
+## Verification
+
+`make test` runs the v0.5 suites unchanged (raster coverage, framebuffer
+readback, depth, cube, crossing, 100k-triangle stress) plus the new
+bit-exact texture suite in `texture.inc`. The texture reference model in
+C++ mirrors the RTL integer arithmetic exactly (edge weights, 16-stage
+interpolators, 8-bit reciprocal, UV division, RGB565 sampling, shading
+and blend rounding), so every framebuffer comparison is exact. Covered:
+nearest and bilinear perspective sampling with varying w/depth/light,
+wrap and clamp addressing past the texture edge, 4-bit alpha over
+textured and untextured destinations, and a one-unit 16-bit depth
+difference deciding visibility. The same suite runs at 640 × 480 with
+wide (10-bit) coordinates and full-frame clipping. The largest supported
+coordinate is 1023.
+
+## v0.5 • Lighting and depth pipeline
+
+![Six simulated v0.5 scenes](evidence/v0.5/scenes.png)
 
 Native 240 × 160 frames in playback order. The host generates geometry,
 motion and vertex lighting. The RTL rasterizes each scene and writes the
 framebuffer. The six demos cover a ringed planet, rotating cube, crossing
 planes, wave mesh, sunset sail and spinning torus.
-
-Run `make demo VERILATOR=verilator-cli` to render 480 PPM files and
-`python3 reel.py` to create Dash-GPU-v0.5.mp4 on Linux with FFmpeg,
-libx264, drawtext and DejaVu fonts. The video adds labels outside a 4×
-nearest-neighbor viewport. Playback at 20 fps is an editing choice.
 
 All three virtual ECP5 layouts passed the 25 MHz internal target.
 Final estimates were 42.10, 38.97 and 42.72 MHz. The design uses 13 DSP
@@ -18,7 +136,7 @@ blocks, 57 block RAMs, 1,100 flip-flops and 2,992 combinational cells
 (seed 1). Pin locations and external timing remain unconstrained.
 [Reproduction and results](evidence/v0.5/demo.txt)
 
-## Shading and depth
+### Shading and depth
 
 ![Left and right lighting in simulated RGB565 readback](evidence/v0.5/lighting.png)
 
@@ -39,10 +157,6 @@ division stages. The raster can issue one sample per clock. The next draw
 waits for pending writes to drain. This costs latency and extra arithmetic.
 No perspective correction, texture mapping, shadows or on-chip light vectors.
 
-Run `make test VERILATOR=verilator-cli` with the Verilator Python wheel.
-The two new files are left.ppm and right.ppm. Earlier measurements below
-apply to their named versions.
-
 ### Rust simulation driver
 
 Run `make rust-test VERILATOR=verilator-cli` on Linux with stable rustc,
@@ -55,6 +169,8 @@ Run `make rust-compare VERILATOR=verilator-cli` to run both suites and
 compare the four crossing frames as little-endian RGB565. All 307,200
 bytes matched in the [recorded run](evidence/v0.5/rust.txt).
 The cube, planet and random raster drivers still use C++.
+The Rust driver was not rerun for v0.6 because rustc is unavailable in the
+recording environment.
 
 ## v0.4 baseline
 
@@ -69,38 +185,36 @@ Dash-GPU filled twelve triangles and tested depth. All 72 frames matched
 the reference across 36 orientations and two face orders. This preview
 shows the first orientation. No physical FPGA was used.
 
-## Reproduce the image
+### Reproduce the image
 
 Run `make test` to generate `cube.ppm` and `sunset.ppm`. Compare their
 SHA-256 hashes with the test results above. With ImageMagick 6, run
 `convert cube.ppm -scale 300% preview.png` to reproduce the enlarged view.
 
-Run `make test` with Verilator 5, GNU Make and a C++ compiler.
-Tested with the Verilator 5.38.0 Python distribution. For that distribution use
-`make test VERILATOR=verilator-cli`.
-
-## Raster interface
+## v0.4 • Raster interface
 
 Pulse synchronous active-high reset first. Pulse start for one rising edge
-while busy is low. Supply three unsigned integer vertices (0 through 255)
-and 24-bit RGB. Coordinates increase rightward and downward.
-The output is a stream of (x,y,rgb) pixels accepted on rising edges with
-valid and ready high. Hold ready low to pause a valid pixel. Done pulses
+while busy is low. Supply three unsigned integer vertices (0 through 1023
+in v0.6; 0 through 255 in v0.1–v0.5) and 24-bit RGB. Coordinates increase
+rightward and downward.
+The output is a stream of `(x, y, rgb)` pixels with `valid`/`ready` and
+the three vertex weights `wa`, `wb`, `wc` plus `area2` used by the v0.5+
+fragment pipelines. Hold ready low to pause a valid pixel. Done pulses
 after completion, including for zero-area inputs which produce no pixels.
 
 Both vertex orders work. The engine checks one candidate per unstalled
 clock in the bounding box at pixel centers, using top-left edge ownership.
-Maximum pixel index is 254 because vertices are integer boundaries.
-Setup takes four cycles for nondegenerate triangles. Scan steps use additions.
+Maximum pixel index is 1022 in v0.6 (254 before) because vertices are
+integer boundaries. Setup takes four cycles for nondegenerate triangles.
+Scan steps use additions.
 
-## Verification
+## v0.4 • Verification
 
 Five directed and 250 seeded random triangles, random stalls, comparison
 of every output location with an independent floating-point coverage test,
 duplicate detection and RGB checks. The default v0.4 run passes with 1,266,954 pixel
 transfers. Run `make stress` for 100,000 random triangles plus directed tests.
 The raster module feeds the framebuffer below.
-The v0.4 core uses flat color.
 
 Dash-GPU is developed in public at https://github.com/Player-191/Dash-GPU.
 

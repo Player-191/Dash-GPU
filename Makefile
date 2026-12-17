@@ -1,13 +1,16 @@
 VERILATOR ?= verilator
 FLAGS = --cc --exe --build -j 4
-.PHONY: test core frame
-test: core frame
+.PHONY: test core frame test480
+test: core frame test480
 core:
 	$(VERILATOR) $(FLAGS) --top-module raster raster.sv test.cpp
 	./obj_dir/Vraster
 frame:
 	$(VERILATOR) $(FLAGS) --top-module gpu gpu.sv raster.sv frame.cpp
 	./obj_dir/Vgpu
+test480:
+	$(VERILATOR) $(FLAGS) --Mdir obj480 -GW=640 -GH=480 --top-module gpu gpu.sv raster.sv res480.cpp
+	./obj480/Vgpu
 YOSYS ?= yosys
 .PHONY: synth
 synth:

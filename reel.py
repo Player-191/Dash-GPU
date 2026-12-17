@@ -3,12 +3,12 @@ import subprocess
 from pathlib import Path
 
 scenes = [
-    ("Ringed planet", "59DBFF", "Lights sphere vertices", "Blends brightness", "across each triangle"),
-    ("Cube rotation", "FFB356", "Rotates eight corners", "Draws twelve triangles", "and hides back faces"),
-    ("Crossing planes", "59DBFF", "Tilts two surfaces", "Keeps the closer", "surface at each pixel"),
-    ("Wave mesh", "59DBFF", "Moves a grid of vertices", "Shades and depth-tests", "1,024 triangles"),
-    ("Sunset sail", "FFB356", "Moves the boat", "Layers flat colors", "in draw order"),
-    ("Spinning torus", "B395FF", "Rotates a lit mesh", "Resolves overlapping", "curves using depth"),
+    ("Textured cube", "59DBFF", "Rotates 8 corners", "Samples six 32\u00b2 textures", "bilinear, perspective"),
+    ("Low-poly car", "FFB356", "Builds body and tyres", "Depth-tests road, cabin", "and four wheels"),
+    ("Character model", "59DBFF", "Swing joints in software", "Gouraud light across", "a 16-bit depth field"),
+    ("Architecture", "FFB356", "Projects room and crate", "Brick, tiles and glass", "with perspective UV"),
+    ("Transparent panes", "B395FF", "Sorts panes back to front", "Blends with 4-bit", "alpha over a checker wall"),
+    ("Checkerboard test", "59DBFF", "Moves the camera", "Perspective-correct", "64\u00b2 checker floor"),
 ]
 assert all(Path(f"frames/{i:03}.ppm").stat().st_size == 115215 for i in range(480))
 filters = ["scale=960:640:flags=neighbor", "format=gbrp", "pad=1440:810:40:84:color=0x101522"]
@@ -16,9 +16,9 @@ def label(txt,x,y,size,color="F0F4FF",weight=""):
     font="/usr/share/fonts/truetype/dejavu/DejaVuSans"+weight+".ttf"
     filters.append(f"drawtext=fontfile={font}:text='{txt}':x={x}:y={y}:fontsize={size}:fontcolor=0x{color}"+when)
 when=""
-label("DASH-GPU   /   0.5",40,29,25,"F0F4FF","-Bold")
+label("DASH-GPU   /   0.6",40,29,25,"F0F4FF","-Bold")
 label("SIMULATED FRAMEBUFFER",696,32,20,"A4B3CB","Mono")
-label("240 × 160    /    RGB565    /    4× nearest neighbor",40,753,20,"A4B3CB","Mono")
+label("240 \u00d7 160    /    RGB565    /    4\u00d7 nearest neighbor",40,753,20,"A4B3CB","Mono")
 label("20 fps playback",818,753,20,"A4B3CB","Mono")
 for i,(title,color,host,line1,line2) in enumerate(scenes):
     when=f":enable='between(n,{80*i},{80*i+79})'"
@@ -34,4 +34,4 @@ for i,(title,color,host,line1,line2) in enumerate(scenes):
         filters.append(f"drawbox=x={1040+k*58}:y=687:w=50:h=6:color=0x{shade}:t=fill"+when)
 subprocess.run(["ffmpeg","-loglevel","error","-y","-framerate","20","-i","frames/%03d.ppm",
                 "-vf",",".join(filters),"-c:v","libx264","-preset","veryfast","-crf","13",
-                "-pix_fmt","yuv420p","-movflags","+faststart","Dash-GPU-v0.5.mp4"],check=True)
+                "-pix_fmt","yuv420p","-movflags","+faststart","Dash-GPU-v0.6.mp4"],check=True)

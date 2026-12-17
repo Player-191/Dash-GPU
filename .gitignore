@@ -1,3 +1,8 @@
 obj_dir/
+obj480/
+obj_demo/
+obj_rust/
+obj_dbg/
+frames/
 *.ppm
 gpu.json
