@@ -38,4 +38,4 @@ e077e05a0f07a59c8eca0c8ce094ae10b6bf7681f58e09ec61cb5f5e0568d1b7  cube.ppm
 98bb671f6f7f13fb8520f304caf4643fda3caaf98a947bf1d7000fc0569e20b9  sunset.ppm
 d9b72171739c13839a8df6019c4be20dc3b192bbbb590489a85623c11ad260d4  evidence/v0.5/lighting.png
 make stress VERILATOR=verilator-cli
-./obj_dir/Vraster 100000
+PASS 100005 triangles, 499271138 accepted pixels
