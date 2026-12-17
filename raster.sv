@@ -8,17 +8,17 @@ module raster(
  output logic [23:0] rgb
 );
  function automatic integer lo(input integer a,b,c);
-   return a<b ? (a<c?a:c) : (b<c?b:c);
+   lo=a<b ? (a<c?a:c) : (b<c?b:c);
  endfunction
  function automatic integer hi(input integer a,b,c);
-   return a>b ? (a>c?a:c) : (b>c?b:c);
+   hi=a>b ? (a>c?a:c) : (b>c?b:c);
  endfunction
  integer vx[0:3],vy[0:3],dx[0:2],dy[0:2],area,x0,y0;
  logic [7:0] left,right,bottom;
  integer e[0:2],row[0:2],sx[0:2],sy[0:2];
  always_comb begin
-   vx[0]=int'(ax); vx[1]=int'(bx); vx[2]=int'(cx); vx[3]=vx[0];
-   vy[0]=int'(ay); vy[1]=int'(by); vy[2]=int'(cy); vy[3]=vy[0];
+   vx[0]={24'b0,ax}; vx[1]={24'b0,bx}; vx[2]={24'b0,cx}; vx[3]=vx[0];
+   vy[0]={24'b0,ay}; vy[1]={24'b0,by}; vy[2]={24'b0,cy}; vy[3]=vy[0];
    area=(vx[1]-vx[0])*(vy[2]-vy[0])-(vx[2]-vx[0])*(vy[1]-vy[0]);
    x0=lo(vx[0],vx[1],vx[2]); y0=lo(vy[0],vy[1],vy[2]);
    for(int i=0;i<3;i++) begin

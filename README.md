@@ -1,11 +1,11 @@
-# Dash-GPU v0.1
+# Dash-GPU v0.2
 
 First prototype of a flat-color triangle rasterizer in SystemVerilog.
 Run `make test` with Verilator 5, GNU Make and a C++ compiler.
 Tested with the Verilator 5.38.0 Python distribution. For that distribution use
 `make test VERILATOR=verilator-cli`.
 
-## Interface
+## Raster interface
 
 Pulse synchronous active-high reset first. Pulse start for one rising edge
 while busy is low. Supply three unsigned integer vertices (0 through 255)
@@ -25,7 +25,26 @@ Five directed and 250 seeded random triangles, random stalls, comparison
 of every output location with an independent floating-point coverage test,
 duplicate detection and RGB checks. Initial run passed with 1,208,207 pixel
 transfers. This is simulation only. No FPGA timing, resource or FPS results.
-The module needs a framebuffer and display interface to produce video.
+The raster module feeds the framebuffer below.
 It does not yet implement depth testing, shading or texture sampling.
 
 Dash-GPU is developed in public at https://github.com/Player-191/Dash-GPU.
+
+## v0.2 • Stored frames
+
+The gpu top wraps the rasterizer with a 240 × 160 synchronous RGB565
+framebuffer (75 KiB). Issue a clear command first by setting clear and
+pulsing start with the background color. It writes 38,400 pixels in
+38,400 cycles after acceptance. Set clear low for triangles. Start only
+when idle. A reset aborts the command and leaves memory undefined until
+the next clear. Coordinates outside the frame are discarded on write.
+Drive read_x and read_y before an idle rising edge, then sample read_pixel
+after the edge. Busy or out-of-range reads return zero. Later triangles
+replace earlier ones.
+
+Run `make test` to test both modules and generate sunset.ppm from simulated
+memory. The C++ scene generator only submits triangle commands and reads
+pixels back. The frame test checks every address, including clipped pixels,
+and a second frame after aborting a clear. Run `make synth` with Yosys for
+a generic coarse synthesis and structural check. No device mapping or
+timing closure is implied.
