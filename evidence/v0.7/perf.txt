@@ -7,16 +7,18 @@ pulse to the done observation, one tick per clock.
 events: clear cycles=38401 (expect 38400)
 untextured 200x120: cycles=48087 pixels=24000 cyc/px=2.004
 nearest textured:   cycles=48087 pixels=24000 cyc/px=2.004
-bilinear textured:  cycles=268030 pixels=24000 cyc/px=11.168 reqs=96000 (4.00 per pixel)
-second bilinear (same rect): cycles=268030
+bilinear textured:  cycles=291726 pixels=24000 cyc/px=12.155 reqs=96000 (4.00 per pixel)
+second bilinear (same rect): cycles=291726
 bilinear depth-failed over nearer quad: cycles=65831 (2.74 cyc/px)
 untextured alpha blend: cycles=48087 (2.004 cyc/px)
 1000 small 4x4 right tris: cycles=60000 px=8000 cyc/px=7.50 per-tri=60.0
 1000 small 4x4 nearest tris: cycles=60000 per-tri=60.0
-1000 small 4x4 bilinear tris: cycles=76206 per-tri=76.2
+1000 small 4x4 bilinear tris: cycles=77340 per-tri=77.3
 
-Derived at the 26.10 MHz post-route clock (evidence/v0.7/route.txt):
-  untextured / nearest: 1 candidate per clock, 0.5 covered px per clock for this bbox
-  bilinear passing: 26.1e6 / 11.17 = 2.34 M covered px/s, 4 texel reads per px = 9.3M reads/s
-  bilinear depth-failed: 26.1e6 / 2.74 = 9.5 M covered px/s
-  small triangles: 26.1e6 / 60 = 435k tris/s untextured/nearest; 26.1e6 / 76.2 = 342k tris/s bilinear
+Derived at the 35.65 MHz post-route clock (evidence/v0.7/route.txt):
+  untextured / nearest: 1 candidate per clock; 35.65 M candidates/s peak
+  bilinear passing: 35.65e6 / 12.155 = 2.93 M covered px/s, 4 texel reads
+    per px = 11.7 M texel reads/s
+  bilinear depth-failed: 35.65e6 / 2.74 = 13.0 M covered px/s
+  small triangles: 35.65e6 / 60 = 594k tris/s untextured/nearest;
+    35.65e6 / 77.3 = 461k tris/s bilinear

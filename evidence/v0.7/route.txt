@@ -3,12 +3,13 @@ Yosys 0.72 (YoWASP), nextpnr-ecp5 0.11.1 (YoWASP), LFE5U-85F CABGA381 speed 6
 make host-route YOSYS=yowasp-yosys NEXTPNR=yowasp-nextpnr-ecp5 SEED=1
 dash_host = gpu + raster + 32-bit register bus wrapper (host.sv); 114 I/O bits
 Yosys map: 6,578 TRELLIS_FF, 76 DP16KD, 71 MULT18X18D, 1,904 CCU2C, 0 problems
-nextpnr (seed 1): TRELLIS_FF 6450/83640, TRELLIS_COMB 10093/83640,
-TRELLIS_IO 114/365, DP16KD 76/208, MULT18X18D 71/156
-Placement estimate 24.31 MHz; after routing 26.10 MHz (PASS at 25.00 MHz target)
-Program finished normally; total run 6m23s (map + place + route).
-Internal critical path: pu register -> bilinear/shading arithmetic -> src_r
-register, about 38.3 ns: the slow textured SHADE stage. Splitting bilerp and
-light modulation with a pipeline register is the next timing fix.
+nextpnr (seed 1, after the SHADE split): TRELLIS_FF 6474/83640,
+TRELLIS_COMB 10135/83640, TRELLIS_IO 114/365, DP16KD 76/208, MULT18X18D 71/156
+Placement estimate 33.43 MHz; after routing 35.65 MHz (PASS at 25.00 MHz target)
+Total run 5m27s (map + place + route). Program finished normally.
+Previous run before splitting the slow SHADE stage: 24.31 -> 26.10 MHz.
+Critical path is now the fast-path combine (color_r -> shade -> blend ->
+w_color register), about 28 ns. The bilinear SHADE chain was split with a
+register (one extra cycle per passing bilinear pixel: 11.17 -> 12.16).
 Pin locations and external timing remain unconstrained (automatic pins).
 No physical FPGA measurements.

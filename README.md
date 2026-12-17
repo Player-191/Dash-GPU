@@ -25,39 +25,41 @@ below. [Test results and hashes](evidence/v0.6/results.txt)
 This section tracks work toward the v0.7 high-performance milestone.
 
 - **Cycle benchmark** — `bench.cpp` (`make bench`) measures the 240 × 160
-  RTL: [evidence/v0.7/perf.txt](evidence/v0.7/perf.txt). On a 200 × 120
-  rectangle (24,000 covered pixels, 48,000 bounding-box candidates)
-  untextured and nearest-textured draws run at one candidate per clock
-  (2.00 cycles per covered pixel). Bilinear costs 11.17 cycles per covered
-  pixel and issues four texel requests per pixel. A batch of 1,000 4 × 4
-  triangles costs 60 cycles each, about 44 of which is the pipeline drain
-  between commands. The three targets are fragment throughput, per-command
-  drain and bounding-box overdraw.
+  RTL: [evidence/v0.7/perf.txt](evidence/v0.7/perf.txt). Untextured and
+  nearest-textured draws run at one candidate per clock. Bilinear costs
+  12.16 cycles per covered pixel (four texel requests per pixel, fixed
+  four-tick memory response). A batch of 1,000 4 × 4 triangles costs 60
+  cycles each untextured (about 44 of which is pipeline drain between
+  commands) and 77 cycles textured. Targets: fragment throughput,
+  per-command drain, bounding-box overdraw.
 - **Early depth rejection** — a bilinear pixel reads its old depth before
   issuing any texel request and skips the fragment when the test fails.
   Depth-failed overdraw drops from 10.18 to 2.74 cycles per covered pixel;
-  passing pixels pay one extra check cycle (10.18 → 11.17).
+  passing pixels pay one check cycle.
+- **SHADE pipeline split** — filtering and light modulation are registered
+  separately in the slow path, lifting the post-route clock estimate from
+  26.10 to **35.65 MHz** for one extra cycle per passing bilinear pixel
+  (11.17 → 12.16).
 - **Pin-efficient host wrapper** — `host.sv` (`dash_host`) wraps the core
   with a 32-bit register bus: control, colour, texture base/log2, three
   vertex register sets, read coordinate and pixel/status reads. Top-level
-  ports fall from 386 to 114 bits so the design fits the device's I/O
-  cells. `make host-test` exercises clear, a triangle, status and
-  framebuffer readback through the bus.
+  ports fall from 386 to 114 bits. `make host-test` exercises clear, a
+  triangle, status and framebuffer readback through the bus.
 - **ECP5 route** — `make host-route` completes on LFE5U-85F CABGA381
-  speed 6, seed 1: 6,450 flip-flops, 10,093 combinational cells, 76
+  speed 6, seed 1: 6,474 flip-flops, 10,135 combinational cells, 76
   DP16KD (36%), 71 MULT18X18D (45%), 114 I/O cells (31%). Post-route
-  internal clock estimate **26.10 MHz** (target 25 MHz; placement estimate
-  24.31 MHz). The critical path is the bilinear/shading arithmetic of the
-  slow SHADE stage. [Route log summary](evidence/v0.7/route.txt)
+  internal clock estimate **35.65 MHz** (placement estimate 33.43 MHz).
+  The critical path is now the fast-path combine (colour/texture → shade
+  → blend → write register). [Route log summary](evidence/v0.7/route.txt)
 - **Large-workload demos** — `make demo7` renders three new scenes:
   a 4,608-triangle textured torus, a 20-layer overdraw scene whose 19 far
   layers are rejected by the early depth test, and nine animated textured
   cubes over a checker floor. [Demo evidence](evidence/v0.7/demos.txt) ·
   [Contact sheet](evidence/v0.7/scenes.svg)
-- **Measured rates at 26.10 MHz** — nearest/untextured 1 candidate/clock;
-  bilinear 2.34 M covered px/s (11.17 cycles/px, 9.3 M texel reads/s);
-  depth-failed bilinear 9.5 M covered px/s; small triangles 435k tris/s
-  untextured, 342k tris/s bilinear. [Benchmark](evidence/v0.7/perf.txt)
+- **Measured rates at 35.65 MHz** — nearest/untextured 1 candidate/clock;
+  bilinear 2.93 M covered px/s (11.7 M texel reads/s); depth-failed
+  bilinear 13.0 M covered px/s; small triangles 594k tris/s untextured,
+  461k tris/s bilinear.
 
 Still ahead for v0.7: multiple raster/fragment units, command queue (no
 drain between commands), texture cache, burst memory interface and
