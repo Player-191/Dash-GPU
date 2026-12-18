@@ -15,8 +15,14 @@
 - Added `shader_test.cpp` to `make test`, a standalone Rust assembler
   (`tools/shader_asm.rs`) with `tools/progs/demo.s` (44 words recorded in
   `evidence/v0.8/demo_prog.hex`), and shader demo scene 10 (`make demo10`).
-- Still open: homogeneous clipping in hardware, SIMD execution, ECP5
-  map/route for the shader cores.
+- Added hardware clipping (`clip.sv`): homogeneous near-plane clip, perspective
+  project, viewport rectangle clip with interpolated attributes
+  (uw/vw/iw/depth/light); gpu loops over up to 12 emitted triangles.
+  `clip_test.cpp` added to `make test` (trivial accept bit-identical; viewport
+  and near-plane clip match a float reference within edge tolerance; fully
+  outside triangle draws nothing). v0.8 feature list is now complete.
+- Still open: SIMD execution, shader-compiler optimisation, clipper
+  divider area/timing, ECP5 map/route for the added cores.
 
 ## v0.7 development · High-performance architecture (in progress)
 

@@ -8,6 +8,7 @@ obj_bench/
 obj_host/
 obj_xf/
 obj_sh/
+obj_clip/
 frames/
 *.ppm
 gpu.json

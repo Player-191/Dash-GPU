@@ -20,3 +20,11 @@ xform unit unchanged behaviour: 16 random MVP triangles, max float error 0.50 px
 1280x720: make test720 PASS (clear/clipping, texture nearest/bilinear/wrap/
 clamp/alpha/16-bit depth) in 31 s build+run.
 Not re-run for this increment: ECP5 map/route with the shader cores.
+Clipper clip.sv: near plane w>=256 (1/16) in clip space, perspective
+project, then viewport rect clip; attributes {light,depth,iw,vw,uw} 16-bit
+fields interpolated with rational fractions (combinational * and /).
+Output buffer: 12 triangles x 3 vertices x {attr[79:0],x[23:0],y[23:0]}.
+GPU loops: launch raster per triangle, load clipped attrs, draw_done after
+the last triangle (or immediately if all geometry is clipped away).
+clip_test.cpp: trivial accept bit-identical; viewport clip 39 boundary diffs
+of 786; near clip 82 of 710; fully-outside draws nothing.

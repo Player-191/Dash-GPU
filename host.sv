@@ -58,7 +58,7 @@ module dash_host(
    .uw_a(uw[0]),.uw_b(uw[1]),.uw_c(uw[2]),
    .vw_a(vw[0]),.vw_b(vw[1]),.vw_c(vw[2]),
    .iw_a(iw[0]),.iw_b(iw[1]),.iw_c(iw[2]),
-   .xform_en(xform_r),
+   .xform_en(xform_r),.clip_en(1'b0),
    .m00(mreg[0]),.m01(mreg[1]),.m02(mreg[2]),.m03(mreg[3]),
    .m10(mreg[4]),.m11(mreg[5]),.m12(mreg[6]),.m13(mreg[7]),
    .m20(mreg[8]),.m21(mreg[9]),.m22(mreg[10]),.m23(mreg[11]),
