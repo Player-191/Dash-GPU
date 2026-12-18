@@ -17,3 +17,11 @@ PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
 
 Note: the pair of resolution lines before the host line is test480 (640x480);
 the second pair at the end is test720 (1280x720).
+
+make clip-test VERILATOR=verilator-cli
+PASS clip: trivial accept identical to unclipped transform
+  viewport clip: mismatches=39 boundary=786
+PASS clip: viewport rectangle clip matches reference within edge tolerance
+  near clip: mismatches=82 boundary=710
+PASS clip: homogeneous near-plane clip matches reference within edge tolerance
+PASS clip: fully outside triangle produces no pixels

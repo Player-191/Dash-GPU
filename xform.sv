@@ -12,6 +12,7 @@ module xform #(
   input logic signed [17:0] m20,m21,m22,m23,m30,m31,m32,m33,
   input logic signed [17:0] v0x,v0y,v0z,v1x,v1y,v1z,v2x,v2y,v2z,
   input logic sh_en,
+  input logic clip_mode,
   input logic [5:0] v_entry,
   input logic sh_pwe,
   input logic [5:0] sh_paddr,
@@ -21,6 +22,7 @@ module xform #(
   input logic [23:0] sh_udata,
   output logic [10:0] x0,y0,x1,y1,x2,y2,
   output logic [7:0] l0,l1,l2,
+  output logic signed [31:0] cx0,cy0,cw0,cx1,cy1,cw1,cx2,cy2,cw2,
   output logic busy, done
 );
  localparam [3:0] S_IDLE=0, S_MAC=1, S_DINIT=2, S_DIV=3, S_FIN=4, S_VRUN=5, S_VWAIT=6;
@@ -114,8 +116,10 @@ module xform #(
        clip[vi][row]<=32'(acc >>> 12);
        if(row==2'd3) begin
          row<=0;
-         if(vi==2'd2) begin vi<=0; state<=S_DINIT; end
-         else vi<=vi+1'b1;
+         if(vi==2'd2) begin
+           if(clip_mode) begin done<=1'b1; state<=S_IDLE; end
+           else begin vi<=0; state<=S_DINIT; end
+         end else vi<=vi+1'b1;
        end else row<=row+1'b1;
      end
      S_VRUN: state<=S_VWAIT;
@@ -125,8 +129,10 @@ module xform #(
        clip[vi][2]<=32'($signed({{8{sh_o2[23]}},sh_o2}));
        clip[vi][3]<=32'($signed({{8{sh_o3[23]}},sh_o3}));
        lv[vi]<=sh_o4[19:12];
-       if(vi==2'd2) begin vi<=0; state<=S_DINIT; end
-       else begin vi<=vi+1'b1; state<=S_VRUN; end
+       if(vi==2'd2) begin
+         if(clip_mode) begin done<=1'b1; state<=S_IDLE; end
+         else begin vi<=0; state<=S_DINIT; end
+       end else begin vi<=vi+1'b1; state<=S_VRUN; end
      end
      S_DINIT: begin
        wreg<=wpos; sxn<=cxv[31]; syn<=cyv[31];
@@ -152,4 +158,7 @@ module xform #(
  end
  assign busy=(state!=S_IDLE);
  assign l0=lv[0]; assign l1=lv[1]; assign l2=lv[2];
+ assign cx0=clip[0][0]; assign cy0=clip[0][1]; assign cw0=clip[0][3];
+ assign cx1=clip[1][0]; assign cy1=clip[1][1]; assign cw1=clip[1][3];
+ assign cx2=clip[2][0]; assign cy2=clip[2][1]; assign cw2=clip[2][3];
 endmodule

@@ -64,9 +64,19 @@ below. [Test results and hashes](evidence/v0.6/results.txt)
 - **SIMD/SIMT evaluation** — v0.8 uses a scalar 24-bit datapath (one
   instruction/cycle, two cores: vertex + fragment); wide SIMD is deferred to
   the performance milestone.
-- **Still open** — homogeneous frustum clipping in hardware (host clips the
-  demos; w ≤ 0 is treated as 1), shader-compiler optimisation and ECP5
-  map/route for the added cores.
+- **Hardware clipping** — `clip.sv`: homogeneous near-plane clip (w ≥ 1/16)
+  with rational attribute interpolation, perspective project, then
+  screen-space viewport rectangle clip; emits up to 12 triangles per input
+  and the GPU loops over them loading clipped vertices/attributes.
+  `clip_test.cpp` (in `make test`) checks: trivial-accept frames are
+  bit-identical to the unclipped transform; viewport clip and near-plane
+  clip match a float reference within edge tolerance (39/786 and 82/710
+  boundary-pixel differences); a fully outside triangle draws nothing.
+  Attributes interpolate linearly in the correct space; depth/near-far z
+  planes are not clipped (host supplies 16-bit depth).
+  [Evidence](evidence/v0.8/shader.txt)
+- **Still open** — shader-compiler optimisation, combinational-delimiter
+  area/timing of the clipper, and ECP5 map/route for the added cores.
 
 ## v0.7 development • Parallel architecture (in progress)
 

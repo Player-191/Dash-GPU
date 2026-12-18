@@ -26,6 +26,7 @@ module gpu #(
  input logic [15:0] uw_a,uw_b,uw_c,vw_a,vw_b,vw_c,
  input logic [7:0] iw_a,iw_b,iw_c,
  input logic xform_en,
+ input logic clip_en,
  input logic signed [17:0] m00,m01,m02,m03,m10,m11,m12,m13,
  input logic signed [17:0] m20,m21,m22,m23,m30,m31,m32,m33,
  input logic signed [17:0] v0x,v0y,v0z,v1x,v1y,v1z,v2x,v2y,v2z,
@@ -104,23 +105,39 @@ module gpu #(
  logic xf_start, xf_wait, xf_busy, xf_done;
  logic [10:0] xv0,yv0,xv1,yv1,xv2,yv2;
  logic [7:0] xl0,xl1,xl2;
+ logic signed [31:0] xc0,yc0,wc0,xc1,yc1,wc1,xc2,yc2,wc2;
+ logic clip_on_r, clip_start_r, clip_busy, clip_done;
+ logic [3:0] clip_ntri, ctri, ck;
+ logic [11:0][383:0] clip_otri;
+ localparam [1:0] C_IDLE=0, C_LAUNCH=2, C_RUN=3;
+ logic [1:0] cstate;
+ logic [10:0] tvx0,tvy0,tvx1,tvy1,tvx2,tvy2;
+ clip #(.W(W),.H(H)) cl(.clk,.reset,.start(clip_start_r),
+   .x0(xc0),.y0(yc0),.w0(wc0),.x1(xc1),.y1(yc1),.w1(wc1),.x2(xc2),.y2(yc2),.w2(wc2),
+   .a0({{8'b0,la},za,{8'b0,ia},va,ua}),
+   .a1({{8'b0,lb},zb,{8'b0,ib},vb,ub}),
+   .a2({{8'b0,lc},zc,{8'b0,ic},vc,uc}),
+   .o_tri(clip_otri),.ntri(clip_ntri),.busy(clip_busy),.done(clip_done));
+ wire [3:0] lk=(cstate==C_RUN)?(ck+1'b1):4'd0;
+ wire [383:0] ltri=clip_otri[lk];
  xform #(.W(W),.H(H)) xf(.clk,.reset,.start(xf_start),
    .m00,.m01,.m02,.m03,.m10,.m11,.m12,.m13,.m20,.m21,.m22,.m23,.m30,.m31,.m32,.m33,
    .v0x,.v0y,.v0z,.v1x,.v1y,.v1z,.v2x,.v2y,.v2z,
-   .sh_en(vsh_en),.v_entry(vsh_entry),
+   .sh_en(vsh_en),.v_entry(vsh_entry),.clip_mode(clip_en),
    .sh_pwe,.sh_paddr,.sh_pdata,.sh_uwe,.sh_uaddr,.sh_udata,
    .x0(xv0),.y0(yv0),.x1(xv1),.y1(yv1),.x2(xv2),.y2(yv2),
    .l0(xl0),.l1(xl1),.l2(xl2),
+   .cx0(xc0),.cy0(yc0),.cw0(wc0),.cx1(xc1),.cy1(yc1),.cw1(wc1),.cx2(xc2),.cy2(yc2),.cw2(wc2),
    .busy(xf_busy),.done(xf_done));
  wire cmd_take=start && !busy && !clear;
  wire xf_go=xf_wait && xf_done;
- wire raster_start=xf_wait ? xf_go : (cmd_take && !xform_en);
+ wire raster_start=clip_on_r ? (cstate==C_LAUNCH) : (xf_wait ? xf_go : (cmd_take && !xform_en));
  assign xf_start=cmd_take && xform_en;
  raster core(.clk,.reset,.start(raster_start),.ready(advance),
    .wa,.wb,.wc,.area2,
-   .ax(xf_wait?xv0:ax),.ay(xf_wait?yv0:ay),
-   .bx(xf_wait?xv1:bx),.by(xf_wait?yv1:by),
-   .cx(xf_wait?xv2:cx),.cy(xf_wait?yv2:cy),
+   .ax(clip_on_r?tvx0:(xf_wait?xv0:ax)),.ay(clip_on_r?tvy0:(xf_wait?yv0:ay)),
+   .bx(clip_on_r?tvx1:(xf_wait?xv1:bx)),.by(clip_on_r?tvy1:(xf_wait?yv1:by)),
+   .cx(clip_on_r?tvx2:(xf_wait?xv2:cx)),.cy(clip_on_r?tvy2:(xf_wait?yv2:cy)),
    .color,.busy(drawing),.valid,.done(finished),.x,.y,.rgb);
  wire sample_valid=valid && x<W11 && y<H11;
  wire [23:0] iwa={24{sample_valid}}&wa, iwb={24{sample_valid}}&wb, iwc={24{sample_valid}}&wc;
@@ -262,14 +279,14 @@ module gpu #(
  wire [15:0] wdepth=do_clear?16'hffff:(do_slow?pz:w_z);
  assign read_pixel=(!busy && read_x<W11 && read_y<H11)?rpix:16'd0;
 
- assign busy=clearing||drawing||finished||draining||(|vpipe)||(state!=IDLE)||a_v||(|fs_v)||w_valid||xf_wait||xf_busy;
+ assign busy=clearing||drawing||finished||draining||(|vpipe)||(state!=IDLE)||a_v||(|fs_v)||w_valid||xf_wait||xf_busy||clip_on_r||clip_start_r||clip_busy||(cstate!=C_IDLE);
  assign done=clear_done||draw_done;
  assign advance=fast_mode?1'b1:(state==IDLE);
 
  always_ff @(posedge clk) begin
    clear_done<=0; draw_done<=0;
    if(reset) begin
-     clearing<=0; state<=IDLE; draining<=0; vpipe<=0; a_v<=0; fs_v<=0; w_valid<=0; xf_wait<=0; fsh_en_r<=0; fsh_entry_r<=0; vsh_en_r<=0;
+     clearing<=0; state<=IDLE; draining<=0; vpipe<=0; a_v<=0; fs_v<=0; w_valid<=0; xf_wait<=0; fsh_en_r<=0; fsh_entry_r<=0; vsh_en_r<=0; clip_on_r<=0; clip_start_r<=0; cstate<=C_IDLE; ctri<=0; ck<=0;
    end else begin
      if(start && !busy && clear) begin
        fill<=pack565(color[23:16],color[15:8],color[7:0]); cursor<=0; clearing<=1;
@@ -285,10 +302,36 @@ module gpu #(
        tex_base_r<=tex_base; tex_log2_r<=tex_log2; wrap_r<=tex_wrap; bil_r<=tex_bilinear;
        tex_en_r<=tex_en; blend_r<=blend_en; alpha_r<=alpha; color_r<=color;
        if(xform_en) xf_wait<=1'b1;
+       clip_on_r<=clip_en && xform_en;
        fsh_en_r<=fsh_en; fsh_entry_r<=fsh_entry; vsh_en_r<=vsh_en;
      end
      if(xf_go) xf_wait<=1'b0;
      if(xf_go && vsh_en_r) begin la<=xl0; lb<=xl1; lc<=xl2; end
+     clip_start_r<=1'b0;
+     if(xf_go && clip_on_r) clip_start_r<=1'b1;
+     case(cstate)
+       C_IDLE: if(clip_done) begin
+         ctri<=clip_ntri; ck<=0;
+         if(clip_ntri==0) begin draw_done<=1'b1; clip_on_r<=1'b0; end
+         else begin
+         ua<=ltri[48 +:16]; va<=ltri[64 +:16]; ia<=ltri[80 +:8]; za<=ltri[96 +:16]; la<=ltri[112 +:8]; tvx0<=ltri[24 +:11]; tvy0<=ltri[0 +:11];
+         ub<=ltri[176 +:16]; vb<=ltri[192 +:16]; ib<=ltri[208 +:8]; zb<=ltri[224 +:16]; lb<=ltri[240 +:8]; tvx1<=ltri[152 +:11]; tvy1<=ltri[128 +:11];
+         uc<=ltri[304 +:16]; vc<=ltri[320 +:16]; ic<=ltri[336 +:8]; zc<=ltri[352 +:16]; lc<=ltri[368 +:8]; tvx2<=ltri[280 +:11]; tvy2<=ltri[256 +:11];
+           cstate<=C_LAUNCH;
+         end
+       end
+       C_LAUNCH: cstate<=C_RUN;
+       C_RUN: if(!drawing && !finished && !(|vpipe) && !a_v && !(|fs_v) && !w_valid && state==IDLE) begin
+         if(ck+1'b1 < ctri) begin
+           ck<=ck+1'b1;
+         ua<=ltri[48 +:16]; va<=ltri[64 +:16]; ia<=ltri[80 +:8]; za<=ltri[96 +:16]; la<=ltri[112 +:8]; tvx0<=ltri[24 +:11]; tvy0<=ltri[0 +:11];
+         ub<=ltri[176 +:16]; vb<=ltri[192 +:16]; ib<=ltri[208 +:8]; zb<=ltri[224 +:16]; lb<=ltri[240 +:8]; tvx1<=ltri[152 +:11]; tvy1<=ltri[128 +:11];
+         uc<=ltri[304 +:16]; vc<=ltri[320 +:16]; ic<=ltri[336 +:8]; zc<=ltri[352 +:16]; lc<=ltri[368 +:8]; tvx2<=ltri[280 +:11]; tvy2<=ltri[256 +:11];
+           cstate<=C_LAUNCH;
+         end else begin draw_done<=1'b1; clip_on_r<=1'b0; cstate<=C_IDLE; end
+       end
+       default: cstate<=C_IDLE;
+     endcase
 
      // single framebuffer / depth write port
      if(we) begin pixels[waddr]<=wdata; zbuf[waddr]<=wdepth; end
@@ -360,8 +403,10 @@ module gpu #(
        default: state<=IDLE;
      endcase
 
-     if(finished) draining<=1;
-     if(draining && state==IDLE && !(|vpipe) && !a_v && !(|fs_v) && !w_valid) begin draw_done<=1; draining<=0; end
+     if(!clip_on_r) begin
+       if(finished) draining<=1;
+       if(draining && state==IDLE && !(|vpipe) && !a_v && !(|fs_v) && !w_valid) begin draw_done<=1; draining<=0; end
+     end
    end
  end
 endmodule
