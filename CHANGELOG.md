@@ -1,5 +1,27 @@
 # Dash-GPU version history
 
+## v0.9 development · performance + verification (in progress)
+
+- **Pipelined bilinear back end** (swarm prototype, integrated): overlaps the next
+  pixel's depth check and 4 texel requests with the previous pixel's responses,
+  filter, shade and write; **12.155 → 4.391 cycles per covered pixel (2.77×)**,
+  bilinear fill 2.93 → 8.12 Mpx/s at 35.65 MHz; small bilinear triangles
+  77.3 → 68.7 cycles. All tests bit-exact, v0.5 frame hashes unchanged.
+- **Fuzz verification** — 200-case randomized differential test vs CPU golden
+  (fuzz_test.cpp): found a genuine bug — the fragment shader restarted on its
+  own done pulse, so every pixel after the first used the previous pixel's
+  output. Fixed (start gated by !busy && !done); **200/200 FUZZ PASS** after.
+- **Adversarial review fixes** — clip projection clamps instead of wrapping
+  24-bit at 1280×720; near-plane crossing attributes saturate to 0..65535;
+  shader uniform writes limited to u0..u19 and blocked while busy; PC 63
+  fall-through terminates.
+- **Imported model demo** — assets/spot.obj (Spot, CC0) + tools/obj_import.py /
+  tex_import.py → assets/spot_mesh.h, scene 11 (make demo11), 2,930 v /
+  5,856 tris textured through the clipper + bilinear path.
+- **Swarm design docs** — docs/competitor/pinedra.md, docs/design/v1_perf_plan.md,
+  v09_game_compat.md, bilinear_pipeline_prototype.md, model_demo.md,
+  docs/review/v08_review.md.
+
 ## v0.8 development · Programmable GPU architecture (core complete)
 
 - Added `shader_core.sv`: 24-bit shader ISA (MOV/ADD/SUB/MUL/MAD/MIN/MAX/HALT),

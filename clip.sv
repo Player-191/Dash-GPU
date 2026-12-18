@@ -34,8 +34,14 @@ module clip #(parameter integer W=240, parameter integer H=160)(
     qy = (ny + {32'b0, Wv[31:1]}) / Wv;
     s8x = (W*128) + (X[31] ? -$signed(qx) : $signed(qx));
     s8y = (H*128) - (Y[31] ? -$signed(qy) : $signed(qy));
-    sx = 24'((s8x + 64'sd128) >>> 8);
-    sy = 24'((s8y + 64'sd128) >>> 8);
+    s8x = (s8x + 64'sd128) >>> 8;
+    s8y = (s8y + 64'sd128) >>> 8;
+    if(s8x > 64'sd4000000) s8x = 64'sd4000000;
+    if(s8x < -64'sd4000000) s8x = -64'sd4000000;
+    if(s8y > 64'sd4000000) s8y = 64'sd4000000;
+    if(s8y < -64'sd4000000) s8y = -64'sd4000000;
+    sx = 24'(s8x);
+    sy = 24'(s8y);
     proj_sv = {h[175:96], sx, sy};
   endfunction
 
@@ -91,6 +97,8 @@ module clip #(parameter integer W=240, parameter integer H=160)(
       da = $signed({1'b0,A[96+16*k+:16]});
       db = $signed({1'b0,B[96+16*k+:16]});
       val = da + (((db-da) * lb) >>> 16);
+      if(val < 0) val = 0;
+      if(val > 65535) val = 65535;
       r[96+16*k+:16] = val[15:0];
     end
     hv_cross = r;

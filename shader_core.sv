@@ -40,8 +40,8 @@ module shader_core(
  wire [4:0] uridx=(uaddr<5'd4)?(5'd4+uaddr):(5'd12+uaddr);
  always_ff @(posedge clk) begin
    done<=1'b0;
-   if(pwe) prog[paddr]<=pdata;
-   if(uwe) regs[uridx]<=24'(udata);
+   if(pwe && !busy) prog[paddr]<=pdata;
+   if(uwe && !busy && uaddr<5'd20) regs[uridx]<=24'(udata);
    if(reset) begin busy<=1'b0; pc<=0; end
    else if(start && !busy) begin
      regs[0]<=in0; regs[1]<=in1; regs[2]<=in2; regs[3]<=in3;
@@ -50,7 +50,8 @@ module shader_core(
      if(op==4'd8) begin done<=1'b1; busy<=1'b0; end
      else begin
        if(op!=4'd0) regs[rd]<=res;
-       pc<=pc+1'b1;
+       if(pc==6'd63) begin done<=1'b1; busy<=1'b0; end
+       else pc<=pc+1'b1;
      end
    end
  end

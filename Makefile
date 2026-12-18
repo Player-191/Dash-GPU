@@ -81,3 +81,9 @@ demo10:
 	mkdir -p frames
 	$(VERILATOR) $(FLAGS) --Mdir obj_demo --top-module gpu gpu.sv raster.sv xform.sv shader_core.sv clip.sv frame.cpp -CFLAGS "-DDASH_DEMO"
 	./obj_demo/Vgpu 10
+
+.PHONY: demo11
+demo11:
+	mkdir -p frames
+	$(VERILATOR) $(FLAGS) --Mdir obj_demo --top-module gpu gpu.sv raster.sv xform.sv shader_core.sv clip.sv frame.cpp -CFLAGS "-DDASH_DEMO"
+	./obj_demo/Vgpu 11

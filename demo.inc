@@ -705,6 +705,162 @@ static void sc_shaders(double t){
   }
 }
 
+// ---------- scene 11: imported textured mesh (assets/spot.obj, CC0) ----------
+// Spot (Keenan Crane 3D Model Repository, CC0 1.0) is stored as a real OBJ
+// and converted by tools/obj_import.py / tools/tex_import.py into
+// assets/spot_mesh.h and assets/spot_tex.h.  The mesh carries object-space
+// positions, smooth vertex normals and UVs; per frame the host applies the
+// camera*model transform per vertex for lighting and perspective UV
+// encoding, while the RTL does the matrix transform + clipping + raster
+// (DASH_MODEL_HOST=1 selects the older host-projection foreground path for
+// comparison).
+#include "assets/spot_mesh.h"
+#include "assets/spot_tex.h"
+
+struct MV { V3d p, n; double u, v; };
+static std::vector<MV> g_mesh_v;
+static std::vector<uint16_t> g_mesh_i;
+static int g_spot_tex=-1, g_tile_tex=-1;
+// Low-contrast slate floor tiles (8x8 tiles with grout lines) so the
+// imported model stays the focus and distant checker aliasing stays subtle.
+static std::vector<uint16_t> t_tiles(int n){
+  std::vector<uint16_t> t(n*n);
+  for(int v=0;v<n;v++)for(int u=0;u<n;u++){
+    bool grout=(u%8<2)||(v%8<2);
+    int c=(((u/8)+(v/8))&1);
+    int r=c?62:48, g=c?74:60, b=c?96:82;
+    int sh=((u*7+v*11)%7)-3;
+    if(grout){ r=76; g=90; b=114; } else { r+=sh; g+=sh; b+=sh; }
+    t[v*n+u]=(uint16_t)RGB(r,g,b);
+  }
+  return t;
+}
+static void model_init(){
+  if(!g_mesh_v.empty()) return;
+  g_mesh_v.resize(SPOT_NV);
+  for(int i=0;i<SPOT_NV;i++){
+    MV m;
+    m.p={SPOT_POS[3*i]/double(SPOT_POS_SCALE),SPOT_POS[3*i+1]/double(SPOT_POS_SCALE),SPOT_POS[3*i+2]/double(SPOT_POS_SCALE)};
+    m.n=vnorm({SPOT_NRM[3*i]/127.0,SPOT_NRM[3*i+1]/127.0,SPOT_NRM[3*i+2]/127.0});
+    m.u=SPOT_UV[2*i]/65535.0; m.v=SPOT_UV[2*i+1]/65535.0;
+    g_mesh_v[i]=m;
+  }
+  g_mesh_i.assign(SPOT_IDX,SPOT_IDX+SPOT_NT*3);
+  std::vector<uint16_t> t(SPOT_TEX_N*SPOT_TEX_N);
+  for(int i=0;i<SPOT_TEX_N*SPOT_TEX_N;i++) t[i]=SPOT_TEX[i];
+  g_spot_tex=upload_tex(t);
+  g_tile_tex=upload_tex(t_tiles(64));
+}
+static M3 m_scale(double s){M3 r=m_ident(); r.m[0][0]=r.m[1][1]=r.m[2][2]=s; return r;}
+
+// ---- hardware foreground path: Q6.12 matrix + clip.sv + texture ----
+// Rows 0/1 are pre-scaled by FOC/(W/2) and FOC/(H/2) so the RTL viewport
+// transform (W/2 + W/2*x/w) has the same focal length as proj().
+static void hw_matrix(const M3& M,int mq[4][4]){
+  const double SX=FOC/(W/2.0), SY=FOC/(H/2.0);
+  auto q=[&](double v){ long r=lround(v*4096.0); if(r<-131072)r=-131072; if(r>131071)r=131071; return (int)r; };
+  for(int j=0;j<3;j++){
+    mq[0][j]=q(SX*M.m[0][j]); mq[1][j]=q(SY*M.m[1][j]);
+    mq[2][j]=0; mq[3][j]=q(M.m[2][j]);
+  }
+  mq[0][3]=q(SX*M.t.x); mq[1][3]=q(SY*M.t.y); mq[2][3]=0; mq[3][3]=q(M.t.z);
+}
+static void hw_set_matrix(const int mq[4][4]){
+  g.m00=(uint32_t)(mq[0][0]&0x3FFFF); g.m01=(uint32_t)(mq[0][1]&0x3FFFF);
+  g.m02=(uint32_t)(mq[0][2]&0x3FFFF); g.m03=(uint32_t)(mq[0][3]&0x3FFFF);
+  g.m10=(uint32_t)(mq[1][0]&0x3FFFF); g.m11=(uint32_t)(mq[1][1]&0x3FFFF);
+  g.m12=(uint32_t)(mq[1][2]&0x3FFFF); g.m13=(uint32_t)(mq[1][3]&0x3FFFF);
+  g.m20=(uint32_t)(mq[2][0]&0x3FFFF); g.m21=(uint32_t)(mq[2][1]&0x3FFFF);
+  g.m22=(uint32_t)(mq[2][2]&0x3FFFF); g.m23=(uint32_t)(mq[2][3]&0x3FFFF);
+  g.m30=(uint32_t)(mq[3][0]&0x3FFFF); g.m31=(uint32_t)(mq[3][1]&0x3FFFF);
+  g.m32=(uint32_t)(mq[3][2]&0x3FFFF); g.m33=(uint32_t)(mq[3][3]&0x3FFFF);
+}
+// One triangle through the RTL matrix unit + clipper.  vv carries
+// object-space position/normal and OBJ uv (u*ntex and (1-v)*ntex are the
+// texel coordinates in texture memory).  w for the texture encoding comes
+// from the same quantized matrix row 3 that the hardware multiplies.
+static void hw_tri(const MV* vv,const M3& cam,const M3& mdl,const int mq[4][4],
+                   int texbase,int ntex,int wrap){
+  long qv[3][3]; unsigned short uw[3],vw[3]; unsigned char iw[3]; int zd[3], ld[3];
+  for(int i=0;i<3;i++){
+    qv[i][0]=lround(vv[i].p.x*4096.0); qv[i][1]=lround(vv[i].p.y*4096.0); qv[i][2]=lround(vv[i].p.z*4096.0);
+    double w=(mq[3][0]*qv[i][0]+mq[3][1]*qv[i][1]+mq[3][2]*qv[i][2]+(long long)mq[3][3]*4096)/16777216.0;
+    int iwi=rnd_clamp(255.0/w,255); iw[i]=(unsigned char)iwi;
+    long U=lround(vv[i].u*ntex*256.0)&0xffff, V=lround((1.0-vv[i].v)*ntex*256.0)&0xffff;
+    uw[i]=(unsigned short)(((U*iwi+128)>>8)&0xffff);
+    vw[i]=(unsigned short)(((V*iwi+128)>>8)&0xffff);
+    zd[i]=rnd_clamp(65536.0-32768.0/w,65535);
+    ld[i]=lit(vnorm(m_dir(cam,m_dir(mdl,vv[i].n))));
+  }
+  g.v0x=(uint32_t)(qv[0][0]&0x3FFFF); g.v0y=(uint32_t)(qv[0][1]&0x3FFFF); g.v0z=(uint32_t)(qv[0][2]&0x3FFFF);
+  g.v1x=(uint32_t)(qv[1][0]&0x3FFFF); g.v1y=(uint32_t)(qv[1][1]&0x3FFFF); g.v1z=(uint32_t)(qv[1][2]&0x3FFFF);
+  g.v2x=(uint32_t)(qv[2][0]&0x3FFFF); g.v2y=(uint32_t)(qv[2][1]&0x3FFFF); g.v2z=(uint32_t)(qv[2][2]&0x3FFFF);
+  g.depth=(unsigned short)zd[0]; g.depth_b=(unsigned short)zd[1]; g.depth_c=(unsigned short)zd[2];
+  g.light_a=ld[0]; g.light_b=ld[1]; g.light_c=ld[2];
+  g.uw_a=uw[0]; g.uw_b=uw[1]; g.uw_c=uw[2];
+  g.vw_a=vw[0]; g.vw_b=vw[1]; g.vw_c=vw[2];
+  g.iw_a=iw[0]; g.iw_b=iw[1]; g.iw_c=iw[2];
+  g.tex_base=texbase; g.tex_log2=log2v(ntex); g.tex_wrap=wrap; g.tex_bilinear=1;
+  issue(false,0,{0,0},{0,0},{0,0});
+}
+
+// ---- host projection path (scenes 0..9 style) for A/B comparison ----
+static void host_tri(const M3& cam,const M3& mdl,const MV& a,const MV& b,const MV& c,
+                     int texbase,int ntex,int wrap){
+  DrawT d{texbase,log2v(ntex),1,wrap,0,15};
+  SV s[3];
+  const MV* vv[3]={&a,&b,&c};
+  for(int i=0;i<3;i++){
+    V3d cpos=m_apply(cam,m_apply(mdl,vv[i]->p));
+    int l=lit(vnorm(m_dir(cam,m_dir(mdl,vv[i]->n))));
+    s[i]=proj(cpos,vv[i]->u*ntex,(1.0-vv[i]->v)*ntex,l);
+  }
+  emit_tex(s[0],s[1],s[2],d);
+}
+
+static void sc_model(double t){
+  model_init();
+  bool host=std::getenv("DASH_MODEL_HOST")!=nullptr;
+  wipe(0x0b1024);
+  // Camera sways around the model; the model makes one full turn per loop
+  // (t = 2*pi*n/80), starting face-on to the camera (Spot faces -z).
+  M3 cam=m_mul(m_trans(0,0.30,4.8),m_mul(m_rotx(-0.26),m_roty(0.28*sin(t))));
+  double scale=1.25;   // DASH_MODEL_SCALE overrides for clipped-frame checks
+  if(const char* e=std::getenv("DASH_MODEL_SCALE")) scale=std::atof(e);
+  M3 mdl=m_mul(m_trans(0,-0.129,-0.2376),m_mul(m_roty(t),m_scale(scale)));
+  // Slate tile floor laid out like scenes 0..9 (texture 0..96 texels across
+  // the near edge, 0..128 into the distance); two triangles emitted through
+  // the emit_tex path.  The near edge is narrow so every corner stays well
+  // in front of the camera while the camera yaws.
+  {
+    const double fy=-1.05;
+    M3 id=m_ident();
+    V3d fn={0,1,0};
+    static const V3d fp[4]={{-5,fy,-3.2},{5,fy,-3.2},{24,fy,22},{-24,fy,22}};
+    static const double fu[4]={0,96,96,0}, fv[4]={128,128,0,0}; // texel coords (u, v down)
+    MV fl[4];
+    for(int i=0;i<4;i++) fl[i]={fp[i],fn,fu[i]/64.0,1.0-fv[i]/64.0};
+    host_tri(cam,id,fl[0],fl[1],fl[2],g_tile_tex,64,1);
+    host_tri(cam,id,fl[0],fl[2],fl[3],g_tile_tex,64,1);
+  }
+  if(host){
+    for(size_t k=0;k<g_mesh_i.size();k+=3)
+      host_tri(cam,mdl,g_mesh_v[g_mesh_i[k]],g_mesh_v[g_mesh_i[k+1]],g_mesh_v[g_mesh_i[k+2]],
+               g_spot_tex,SPOT_TEX_N,1);
+  }else{
+    int mq[4][4];
+    hw_matrix(m_mul(cam,mdl),mq);
+    hw_set_matrix(mq);
+    g.xform_en=1; g.clip_en=1; g.vsh_en=0; g.fsh_en=0;
+    g.smooth_en=1; g.tex_en=1; g.blend_en=0; g.alpha=15;
+    for(size_t k=0;k<g_mesh_i.size();k+=3){
+      MV tri[3]={g_mesh_v[g_mesh_i[k]],g_mesh_v[g_mesh_i[k+1]],g_mesh_v[g_mesh_i[k+2]]};
+      hw_tri(tri,cam,mdl,mq,g_spot_tex,SPOT_TEX_N,1);
+    }
+    g.xform_en=0; g.clip_en=0; g.tex_en=0; g.smooth_en=0; g.blend_en=0;
+  }
+}
+
 static void demo_scene(int id,double t){
   switch(id){
     case 0: sc_cube(t); break;
@@ -718,17 +874,23 @@ static void demo_scene(int id,double t){
     case 8: sc_multi(t); break;
     case 9: sc_showcase(t); break;
     case 10: sc_shaders(t); break;
+    case 11: sc_model(t); break;
   }
 }
 int main(int argc,char** argv){
-  require(argc==2,"supply scene index 0..10");
+  require(argc==2,"supply scene index 0..11");
   int id=std::atoi(argv[1]);
   demo_init();
   g.reset=1;tick();g.reset=0;
   int frames=80;
   if(const char* e=std::getenv("DASH_FRAMES")) frames=std::atoi(e);
   if(frames<1||frames>80) frames=80;
-  for(int n=0;n<frames;n++){
+  // Optional frame subset for parallel evidence renders (default: all).
+  int first=0,last=frames-1;
+  if(const char* e=std::getenv("DASH_FIRST")) first=std::atoi(e);
+  if(const char* e=std::getenv("DASH_LAST")) last=std::atoi(e);
+  if(first<0) first=0; if(last>=frames) last=frames-1;
+  for(int n=first;n<=last;n++){
     char path[80]; std::snprintf(path,sizeof path,"frames/%03d.ppm",80*id+n);
     double t=6.283185307179586*n/80;
     demo_scene(id,t);

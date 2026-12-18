@@ -199,6 +199,41 @@ module gpu #(
  logic [AW-1:0] w_addr;
  logic [15:0] w_color,w_z;
 
+ // pipelined bilinear back end (fragment shader disabled): depth check and
+ // the next pixel's four texel requests overlap the previous pixel's
+ // responses, filter, shade and write.
+ wire pipe_mode=!fsh_en_r&&tex_en_r&&bil_r;
+ localparam integer CD=4;
+ logic pc_valid;
+ logic [15:0] pc_pz;
+ logic [7:0] pc_light,pc_uf,pc_vf;
+ logic [8:0] pc_u0,pc_v0;
+ logic [AW-1:0] pc_paddr;
+ logic rq_active;
+ logic [2:0] rq_idx,rsp_cnt;
+ logic [8:0] rq_u0,rq_v0;
+ logic sreq_v;
+ logic [17:0] sreq_addr;
+ logic [1:0] ctx_head,ctx_tail;
+ logic [2:0] ctx_count;
+ logic [7:0] ctx_uf[0:CD-1],ctx_vf[0:CD-1];
+ logic [15:0] ctx_pz[0:CD-1];
+ logic [7:0] ctx_light[0:CD-1];
+ logic [AW-1:0] ctx_paddr[0:CD-1];
+ logic [15:0] ctx_oldc[0:CD-1];
+ logic cf_v;
+ logic [7:0] cf_uf,cf_vf,cf_light;
+ logic [15:0] cf_pz,cf_oldc;
+ logic [AW-1:0] cf_paddr;
+ logic sh_v;
+ logic [7:0] sh_r,sh_g,sh_b,sh_light;
+ logic [15:0] sh_pz,sh_oldc;
+ logic [AW-1:0] sh_px_addr;
+ logic wr_v;
+ logic [7:0] wr_sr,wr_sg,wr_sb;
+ logic [15:0] wr_pz,wr_oldc;
+ logic [AW-1:0] wr_paddr;
+
  // texture address for the slow request slot
  wire [8:0] mask9=(9'd1<<tex_log2_r)-9'd1;
  wire [8:0] u0w={1'b0,pu[15:8]},u1w=u0w+9'd1;
@@ -211,8 +246,12 @@ module gpu #(
  wire [7:0] fvc=wcoord({1'b0,v_out[15:8]},fmask9[7:0],wrap_r);
  wire [17:0] fast_addr=tex_base_r+({10'd0,fvc}<<tex_log2_r)+{10'd0,fuc};
  wire fast_mode=!fsh_en_r&&(!tex_en_r||!bil_r);
- assign tex_req=fast_mode ? (tex_en_r && vpipe[FE]) : ((state==TEX) && (req_idx<nreq));
- assign tex_addr=fast_mode ? fast_addr : tex_base_r+({10'd0,vco}<<tex_log2_r)+{10'd0,uco};
+ wire [8:0] rq_u1=rq_u0+9'd1,rq_v1=rq_v0+9'd1;
+ wire [7:0] rq_uco=wcoord(rq_idx[0]?rq_u1:rq_u0,mask9[7:0],wrap_r);
+ wire [7:0] rq_vco=wcoord(rq_idx[1]?rq_v1:rq_v0,mask9[7:0],wrap_r);
+ wire [17:0] sreq_addr_comb=tex_base_r+({10'd0,rq_vco}<<tex_log2_r)+{10'd0,rq_uco};
+ assign tex_req=fast_mode ? (tex_en_r && vpipe[FE]) : (pipe_mode ? sreq_v : ((state==TEX) && (req_idx<nreq)));
+ assign tex_addr=fast_mode ? fast_addr : (pipe_mode ? sreq_addr : tex_base_r+({10'd0,vco}<<tex_log2_r)+{10'd0,uco});
 
  // slow path sampled texture color (RGB565 expanded to 8 bits per channel)
  wire [7:0] t0r=re(texel[0][15:11]),t0g=ge(texel[0][10:5]),t0b=be(texel[0][4:0]);
@@ -232,6 +271,14 @@ module gpu #(
  wire [7:0] ng=blend_r?blend8(src_g,ge(old_c[10:5]),alpha_r):src_g;
  wire [7:0] nb=blend_r?blend8(src_b,be(old_c[4:0]),alpha_r):src_b;
  wire [15:0] out565=pack565(nr,ng,nb);
+ // pipelined bilinear filter, blend and pack
+ wire [7:0] pfr=bilerp(t0r,t1r,t2r,t3r,cf_uf,cf_vf);
+ wire [7:0] pfg=bilerp(t0g,t1g,t2g,t3g,cf_uf,cf_vf);
+ wire [7:0] pfb=bilerp(t0b,t1b,t2b,t3b,cf_uf,cf_vf);
+ wire [7:0] pnr=blend_r?blend8(wr_sr,re(wr_oldc[15:11]),alpha_r):wr_sr;
+ wire [7:0] png=blend_r?blend8(wr_sg,ge(wr_oldc[10:5]),alpha_r):wr_sg;
+ wire [7:0] pnb=blend_r?blend8(wr_sb,be(wr_oldc[4:0]),alpha_r):wr_sb;
+ wire [15:0] pipe_out565=pack565(pnr,png,pnb);
 
  // fast path result, combined with the texel response aligned to slot 1
  wire [7:0] fk_r=re(tex_data[15:11]),fk_g=ge(tex_data[10:5]),fk_b=be(tex_data[4:0]);
@@ -261,7 +308,7 @@ module gpu #(
  shader_core fs(.clk,.reset,
    .pwe(sh_pwe),.paddr(sh_paddr),.pdata(sh_pdata),
    .uwe(sh_uwe),.uaddr(sh_uaddr),.udata(sh_udata),
-   .start(state==FSH),.entry(fsh_entry_r),
+   .start((state==FSH) && !f_busy && !f_done),.entry(fsh_entry_r),
    .in0(f_in0),.in1(f_in1),.in2(f_in2),.in3(f_in3),
    .o0(f_o0),.o1(f_o1),.o2(f_o2),.o3(f_o3),.o4(f_o4),
    .busy(f_busy),.done(f_done));
@@ -270,23 +317,35 @@ module gpu #(
  wire [AW-1:0] daddr=addr(xd[FE],yd[FE]);
  wire [AW-1:0] raddr=busy?daddr:addr(read_x,read_y);
  logic [15:0] rpix,rz;
+ wire pc_pass=pc_pz<=rz;
+ wire rq_last=rq_active&&(rq_idx==3'd3);
+ wire pipe_rq_load=pipe_mode&&pc_valid&&pc_pass&&(ctx_count<3'd4)&&(!rq_active||rq_last);
+ wire pipe_ctx_pop=pipe_mode&&tex_rsp&&(ctx_count!=3'd0)&&(rsp_cnt==3'd3);
+ wire pipe_busy=pc_valid||rq_active||(ctx_count!=3'd0)||cf_v||sh_v||wr_v||(rsp_cnt!=3'd0)||sreq_v;
  wire do_clear=clearing;
  wire do_slow=(state==WRITE) && pass;
+ wire do_pipe=wr_v;
  wire do_fast=w_valid && w_pass;
- wire we=!reset && (do_clear||do_slow||do_fast);
- wire [AW-1:0] waddr=do_clear?cursor:(do_slow?paddr:w_addr);
- wire [15:0] wdata=do_clear?fill:(do_slow?out565:w_color);
- wire [15:0] wdepth=do_clear?16'hffff:(do_slow?pz:w_z);
+ wire we=!reset && (do_clear||do_pipe||do_slow||do_fast);
+ wire [AW-1:0] waddr=do_clear?cursor:(do_pipe?wr_paddr:(do_slow?paddr:w_addr));
+ wire [15:0] wdata=do_clear?fill:(do_pipe?pipe_out565:(do_slow?out565:w_color));
+ wire [15:0] wdepth=do_clear?16'hffff:(do_pipe?wr_pz:(do_slow?pz:w_z));
  assign read_pixel=(!busy && read_x<W11 && read_y<H11)?rpix:16'd0;
 
- assign busy=clearing||drawing||finished||draining||(|vpipe)||(state!=IDLE)||a_v||(|fs_v)||w_valid||xf_wait||xf_busy||clip_on_r||clip_start_r||clip_busy||(cstate!=C_IDLE);
+ assign busy=clearing||drawing||finished||draining||(|vpipe)||(state!=IDLE)||a_v||(|fs_v)||w_valid||pipe_busy||xf_wait||xf_busy||clip_on_r||clip_start_r||clip_busy||(cstate!=C_IDLE);
  assign done=clear_done||draw_done;
- assign advance=fast_mode?1'b1:(state==IDLE);
+ assign advance=fast_mode?1'b1:(pipe_mode?!pc_valid:(state==IDLE));
 
  always_ff @(posedge clk) begin
    clear_done<=0; draw_done<=0;
    if(reset) begin
      clearing<=0; state<=IDLE; draining<=0; vpipe<=0; a_v<=0; fs_v<=0; w_valid<=0; xf_wait<=0; fsh_en_r<=0; fsh_entry_r<=0; vsh_en_r<=0; clip_on_r<=0; clip_start_r<=0; cstate<=C_IDLE; ctri<=0; ck<=0;
+     pc_valid<=0; pc_pz<=0; pc_light<=0; pc_paddr<=0; pc_u0<=0; pc_v0<=0; pc_uf<=0; pc_vf<=0;
+     rq_active<=0; rq_idx<=0; rq_u0<=0; rq_v0<=0; sreq_v<=0; sreq_addr<=0;
+     ctx_head<=0; ctx_tail<=0; ctx_count<=0; rsp_cnt<=0;
+     cf_v<=0; cf_uf<=0; cf_vf<=0; cf_pz<=0; cf_light<=0; cf_paddr<=0; cf_oldc<=0;
+     sh_v<=0; sh_r<=0; sh_g<=0; sh_b<=0; sh_pz<=0; sh_light<=0; sh_px_addr<=0; sh_oldc<=0;
+     wr_v<=0; wr_sr<=0; wr_sg<=0; wr_sb<=0; wr_pz<=0; wr_oldc<=0; wr_paddr<=0;
    end else begin
      if(start && !busy && clear) begin
        fill<=pack565(color[23:16],color[15:8],color[7:0]); cursor<=0; clearing<=1;
@@ -321,7 +380,7 @@ module gpu #(
          end
        end
        C_LAUNCH: cstate<=C_RUN;
-       C_RUN: if(!drawing && !finished && !(|vpipe) && !a_v && !(|fs_v) && !w_valid && state==IDLE) begin
+       C_RUN: if(!drawing && !finished && !(|vpipe) && !a_v && !(|fs_v) && !w_valid && !pipe_busy && state==IDLE) begin
          if(ck+1'b1 < ctri) begin
            ck<=ck+1'b1;
          ua<=ltri[48 +:16]; va<=ltri[64 +:16]; ia<=ltri[80 +:8]; za<=ltri[96 +:16]; la<=ltri[112 +:8]; tvx0<=ltri[24 +:11]; tvy0<=ltri[0 +:11];
@@ -359,9 +418,81 @@ module gpu #(
        w_z<=fs_z[1]; w_color<=fast_out; w_pass<=fast_pass;
      end
 
-     // slow back end (bilinear textured draws only)
+     // pipelined bilinear back end: one request per clock, continuous
+     // four-request bursts across pixels, overlapped with filter/shade/write.
+     sreq_v<=1'b0;
+     if(pipe_mode) begin
+       cf_v<=1'b0; sh_v<=1'b0; wr_v<=1'b0;
+       // accept the next covered pixel from the front end and trigger the
+       // synchronous framebuffer/depth read for its address
+       if(advance && vpipe[FE]) begin
+         pc_valid<=1'b1;
+         pc_pz<=z_d[16]; pc_light<=l_d[16];
+         pc_paddr<=daddr;
+         pc_u0<={1'b0,u_out[15:8]}; pc_v0<={1'b0,v_out[15:8]};
+         pc_uf<=u_out[7:0]; pc_vf<=v_out[7:0];
+       end
+       if(pc_valid && !pc_pass) pc_valid<=1'b0;
+       // request engine
+       if(rq_active) begin
+         sreq_v<=1'b1; sreq_addr<=sreq_addr_comb;
+         if(rq_idx==3'd3) begin
+           if(pipe_rq_load) begin
+             rq_active<=1'b1; rq_idx<=3'd0;
+             rq_u0<=pc_u0; rq_v0<=pc_v0;
+           end else begin
+             rq_active<=1'b0; rq_idx<=3'd0;
+           end
+         end else rq_idx<=rq_idx+1'b1;
+       end else if(pipe_rq_load) begin
+         rq_active<=1'b1; rq_idx<=3'd0;
+         rq_u0<=pc_u0; rq_v0<=pc_v0;
+       end
+       if(pipe_rq_load) begin
+         ctx_uf[ctx_tail]<=pc_uf; ctx_vf[ctx_tail]<=pc_vf;
+         ctx_pz[ctx_tail]<=pc_pz; ctx_light[ctx_tail]<=pc_light;
+         ctx_paddr[ctx_tail]<=pc_paddr; ctx_oldc[ctx_tail]<=rpix;
+         ctx_tail<=ctx_tail+2'd1;
+         pc_valid<=1'b0;
+       end
+       // response capture and context handoff on the fourth texel
+       if(tex_rsp && ctx_count!=3'd0) begin
+         texel[rsp_cnt[1:0]]<=tex_data;
+         if(rsp_cnt==3'd3) rsp_cnt<=3'd0;
+         else rsp_cnt<=rsp_cnt+3'd1;
+       end
+       if(pipe_ctx_pop) begin
+         ctx_head<=ctx_head+2'd1;
+         cf_v<=1'b1;
+         cf_uf<=ctx_uf[ctx_head]; cf_vf<=ctx_vf[ctx_head];
+         cf_pz<=ctx_pz[ctx_head]; cf_light<=ctx_light[ctx_head];
+         cf_paddr<=ctx_paddr[ctx_head]; cf_oldc<=ctx_oldc[ctx_head];
+       end
+       case({pipe_rq_load,pipe_ctx_pop})
+         2'b10: ctx_count<=ctx_count+3'd1;
+         2'b01: ctx_count<=ctx_count-3'd1;
+         default: ;
+       endcase
+       // filter, shade, blend/write pipeline
+       if(cf_v) begin
+         sh_r<=pfr; sh_g<=pfg; sh_b<=pfb;
+         sh_pz<=cf_pz; sh_light<=cf_light; sh_px_addr<=cf_paddr; sh_oldc<=cf_oldc;
+         sh_v<=1'b1;
+       end
+       if(sh_v) begin
+         wr_sr<=shade(sh_r,sh_light); wr_sg<=shade(sh_g,sh_light); wr_sb<=shade(sh_b,sh_light);
+         wr_pz<=sh_pz; wr_oldc<=sh_oldc; wr_paddr<=sh_px_addr;
+         wr_v<=1'b1;
+       end
+     end else begin
+       pc_valid<=1'b0; rq_active<=1'b0; rq_idx<=3'd0;
+       ctx_count<=3'd0; ctx_head<=2'd0; ctx_tail<=2'd0; rsp_cnt<=3'd0;
+       cf_v<=1'b0; sh_v<=1'b0; wr_v<=1'b0;
+     end
+
+     // slow back end (fragment shader path, legacy)
      case(state)
-       IDLE: if(vpipe[FE] && !fast_mode) begin
+       IDLE: if(vpipe[FE] && !fast_mode && !pipe_mode) begin
          px<=xd[FE]; py<=yd[FE]; pz<=z_d[16]; plight<=l_d[16];
          pu<=u_out; pv<=v_out;
          paddr<=daddr;
@@ -405,7 +536,7 @@ module gpu #(
 
      if(!clip_on_r) begin
        if(finished) draining<=1;
-       if(draining && state==IDLE && !(|vpipe) && !a_v && !(|fs_v) && !w_valid) begin draw_done<=1; draining<=0; end
+       if(draining && state==IDLE && !(|vpipe) && !a_v && !(|fs_v) && !w_valid && !pipe_busy) begin draw_done<=1; draining<=0; end
      end
    end
  end
