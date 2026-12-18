@@ -20,6 +20,29 @@ Run `make test VERILATOR=verilator-cli` for the full verification suite.
 With the Verilator Python wheel use `VERILATOR=verilator-cli` everywhere
 below. [Test results and hashes](evidence/v0.6/results.txt)
 
+## v0.8 development • Programmable GPU architecture (in progress)
+
+- **Hardware vertex transform** — \`xform.sv\` computes \`clip = M·(x,y,z,1)\`
+  from a row-major 4×4 Q6.12 matrix and Q6.12 object vertices entirely in
+  the RTL (four 18×18 multipliers, one matrix row per clock), then runs a
+  24-bit shift-subtract perspective divide for x and y in parallel and a
+  viewport transform \`screen = centre + (x/w)·half\`, rounded to nearest
+  8.8 fixed point and clamped to 0..1023. About 90 cycles per triangle.
+  \`xform_en=1\` runs the transform before rasterisation; \`xform_en=0\`
+  keeps the direct screen-space path bit-identical to v0.7.
+- **Interface** — \`dash_host\` exposes the 16 matrix words at 0x50..0x5F and
+  the nine object-vertex words at 0x60..0x68; CTRL bit 7 enables the
+  transform.
+- **Verification** — \`xform_test.cpp\` (in \`make test\`) renders 16 random
+  rotated/translated perspective triangles both through the hardware
+  transform and with model-computed screen vertices, and requires the
+  complete framebuffers to match bit for bit; an independent float
+  projection check agrees within 0.50 px.
+  [Evidence](evidence/v0.8/xform.txt)
+- **Still open for v0.8** — homogeneous clipping, hardware lighting,
+  programmable vertex/fragment shaders and the shader ISA, register files,
+  a shader assembler, programmable materials, 1280×720 and shader demos.
+
 ## v0.7 development • Parallel architecture (in progress)
 
 This section tracks work toward the v0.7 high-performance milestone.

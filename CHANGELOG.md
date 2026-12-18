@@ -1,5 +1,20 @@
 # Dash-GPU version history
 
+## v0.8 development · Programmable GPU architecture (in progress)
+
+- Added **hardware vertex transformation** (\`xform.sv\`): fixed-point
+  Q6.12 4×4 matrix multiply, perspective divide and viewport transform;
+  \`xform_en\` selects it per command, the existing screen-space path is
+  unchanged. [Evidence](evidence/v0.8/xform.txt)
+- Added \`xform_test.cpp\` to \`make test\`: 16 random MVP triangles rendered
+  through the hardware transform match the bit-exact model (max float
+  error 0.50 px).
+- \`dash_host\` now holds the matrix (0x50..0x5F), object vertices
+  (0x60..0x68) and CTRL bit 7.
+- Still open for v0.8: homogeneous clipping, hardware lighting,
+  programmable vertex/fragment shaders with an ISA and register files, a
+  shader assembler, programmable materials, 1280×720, shader demos.
+
 ## v0.7 development · High-performance architecture (in progress)
 
 - Added **early depth rejection** for bilinear draws: the old depth is read

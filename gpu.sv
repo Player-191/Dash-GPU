@@ -25,6 +25,10 @@ module gpu #(
  input logic [3:0] alpha,
  input logic [15:0] uw_a,uw_b,uw_c,vw_a,vw_b,vw_c,
  input logic [7:0] iw_a,iw_b,iw_c,
+ input logic xform_en,
+ input logic signed [17:0] m00,m01,m02,m03,m10,m11,m12,m13,
+ input logic signed [17:0] m20,m21,m22,m23,m30,m31,m32,m33,
+ input logic signed [17:0] v0x,v0y,v0z,v1x,v1y,v1z,v2x,v2y,v2z,
  output logic tex_req,
  output logic [17:0] tex_addr,
  input logic tex_ok, tex_rsp,
@@ -88,8 +92,24 @@ module gpu #(
  // ---- raster core -------------------------------------------------------
  logic [20:0] wa,wb,wc,area2;
  logic advance;
- raster core(.clk,.reset,.start(start && !busy && !clear),.ready(advance),
-   .wa,.wb,.wc,.area2,.ax,.ay,.bx,.by,.cx,.cy,.color,.busy(drawing),.valid,.done(finished),.x,.y,.rgb);
+ // optional hardware vertex transform before rasterisation
+ logic xf_start, xf_wait, xf_busy, xf_done;
+ logic [9:0] xv0,yv0,xv1,yv1,xv2,yv2;
+ xform #(.W(W),.H(H)) xf(.clk,.reset,.start(xf_start),
+   .m00,.m01,.m02,.m03,.m10,.m11,.m12,.m13,.m20,.m21,.m22,.m23,.m30,.m31,.m32,.m33,
+   .v0x,.v0y,.v0z,.v1x,.v1y,.v1z,.v2x,.v2y,.v2z,
+   .x0(xv0),.y0(yv0),.x1(xv1),.y1(yv1),.x2(xv2),.y2(yv2),
+   .busy(xf_busy),.done(xf_done));
+ wire cmd_take=start && !busy && !clear;
+ wire xf_go=xf_wait && xf_done;
+ wire raster_start=xf_wait ? xf_go : (cmd_take && !xform_en);
+ assign xf_start=cmd_take && xform_en;
+ raster core(.clk,.reset,.start(raster_start),.ready(advance),
+   .wa,.wb,.wc,.area2,
+   .ax(xf_wait?xv0:ax),.ay(xf_wait?yv0:ay),
+   .bx(xf_wait?xv1:bx),.by(xf_wait?yv1:by),
+   .cx(xf_wait?xv2:cx),.cy(xf_wait?yv2:cy),
+   .color,.busy(drawing),.valid,.done(finished),.x,.y,.rgb);
  wire sample_valid=valid && x<W10 && y<H10;
  wire [20:0] iwa={21{sample_valid}}&wa, iwb={21{sample_valid}}&wb, iwc={21{sample_valid}}&wc;
 
@@ -211,14 +231,14 @@ module gpu #(
  wire [15:0] wdepth=do_clear?16'hffff:(do_slow?pz:w_z);
  assign read_pixel=(!busy && read_x<W10 && read_y<H10)?rpix:16'd0;
 
- assign busy=clearing||drawing||finished||draining||(|vpipe)||(state!=IDLE)||a_v||(|fs_v)||w_valid;
+ assign busy=clearing||drawing||finished||draining||(|vpipe)||(state!=IDLE)||a_v||(|fs_v)||w_valid||xf_wait||xf_busy;
  assign done=clear_done||draw_done;
  assign advance=fast_mode?1'b1:(state==IDLE);
 
  always_ff @(posedge clk) begin
    clear_done<=0; draw_done<=0;
    if(reset) begin
-     clearing<=0; state<=IDLE; draining<=0; vpipe<=0; a_v<=0; fs_v<=0; w_valid<=0;
+     clearing<=0; state<=IDLE; draining<=0; vpipe<=0; a_v<=0; fs_v<=0; w_valid<=0; xf_wait<=0;
    end else begin
      if(start && !busy && clear) begin
        fill<=pack565(color[23:16],color[15:8],color[7:0]); cursor<=0; clearing<=1;
@@ -226,14 +246,16 @@ module gpu #(
        if(cursor==LAST) begin clearing<=0; clear_done<=1; end
        else cursor<=cursor+1'b1;
      end
-     if(start && !busy && !clear) begin
+     if(cmd_take) begin
        za<=depth; zb<=smooth_en?depth_b:depth; zc<=smooth_en?depth_c:depth;
        la<=smooth_en?light_a:8'd255; lb<=smooth_en?light_b:8'd255; lc<=smooth_en?light_c:8'd255;
        ua<=uw_a; ub<=uw_b; uc<=uw_c; va<=vw_a; vb<=vw_b; vc<=vw_c;
        ia<=iw_a; ib<=iw_b; ic<=iw_c;
        tex_base_r<=tex_base; tex_log2_r<=tex_log2; wrap_r<=tex_wrap; bil_r<=tex_bilinear;
        tex_en_r<=tex_en; blend_r<=blend_en; alpha_r<=alpha; color_r<=color;
+       if(xform_en) xf_wait<=1'b1;
      end
+     if(xf_go) xf_wait<=1'b0;
 
      // single framebuffer / depth write port
      if(we) begin pixels[waddr]<=wdata; zbuf[waddr]<=wdepth; end
