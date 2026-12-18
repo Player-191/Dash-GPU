@@ -9,6 +9,7 @@ obj_host/
 obj_xf/
 obj_sh/
 obj_clip/
+obj_fuzz/
 frames/
 *.ppm
 gpu.json
