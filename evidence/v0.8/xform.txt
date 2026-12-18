@@ -1,0 +1,27 @@
+Dash-GPU v0.8 development - hardware vertex transform (xform.sv)
+Verilator 5.054, g++ 12.2.0, GNU Make 4.3
+make test VERILATOR=verilator-cli
+PASS 255 triangles, 1266954 accepted pixels
+PASS 65536 read addresses and 38400 post-reset pixels
+PASS depth order, ties, pipeline drain, far plane, depth clear
+PASS 36 cube orientations x two face orders
+PASS 153600 crossing samples including winding, depth ties and light ramp
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+PASS 640x480 clear, clipping and wide untextured draw
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+PASS dash_host register bus: clear, triangle, status, readback
+PASS xform: 16 random MVP triangles match fixed-point model, max float error 0.50 px
+Design:
+- Object vertices and 4x4 row-major matrix in signed Q6.12 (18-bit).
+  clip = M*(x,y,z,1) is accumulated in 38 bits and stored as signed
+  Q20.12 (32-bit, arithmetic >>12).
+- Four 18x18 multipliers compute one matrix row per clock (4 clocks per
+  vertex, 12 for three vertices); then per vertex 1 init + 24 shift-subtract
+  divide clocks (x and y divide in parallel with one divisor) + 1 finalize.
+- screen = centre + (x/w)*half in 8.8 fixed point, rounded to nearest,
+  clamped to 0..1023; w <= 0 is treated as 1 (no clipping yet).
+- gpu: xform_en=1 runs the transform before the raster; xform_en=0 keeps
+  the direct screen-space path bit-identical to v0.7.
+- dash_host: matrix words 0x50..0x5F, object vertices 0x60..0x68,
+  CTRL bit 7 = xform enable.
+- Not yet re-run for this increment: ECP5 map/route.
