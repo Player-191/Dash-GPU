@@ -20,28 +20,53 @@ Run `make test VERILATOR=verilator-cli` for the full verification suite.
 With the Verilator Python wheel use `VERILATOR=verilator-cli` everywhere
 below. [Test results and hashes](evidence/v0.6/results.txt)
 
-## v0.8 development • Programmable GPU architecture (in progress)
+## v0.8 development • Programmable GPU architecture (in progress — core complete)
 
-- **Hardware vertex transform** — \`xform.sv\` computes \`clip = M·(x,y,z,1)\`
-  from a row-major 4×4 Q6.12 matrix and Q6.12 object vertices entirely in
-  the RTL (four 18×18 multipliers, one matrix row per clock), then runs a
-  24-bit shift-subtract perspective divide for x and y in parallel and a
-  viewport transform \`screen = centre + (x/w)·half\`, rounded to nearest
-  8.8 fixed point and clamped to 0..1023. About 90 cycles per triangle.
-  \`xform_en=1\` runs the transform before rasterisation; \`xform_en=0\`
-  keeps the direct screen-space path bit-identical to v0.7.
-- **Interface** — \`dash_host\` exposes the 16 matrix words at 0x50..0x5F and
-  the nine object-vertex words at 0x60..0x68; CTRL bit 7 enables the
-  transform.
-- **Verification** — \`xform_test.cpp\` (in \`make test\`) renders 16 random
-  rotated/translated perspective triangles both through the hardware
-  transform and with model-computed screen vertices, and requires the
-  complete framebuffers to match bit for bit; an independent float
-  projection check agrees within 0.50 px.
-  [Evidence](evidence/v0.8/xform.txt)
-- **Still open for v0.8** — homogeneous clipping, hardware lighting,
-  programmable vertex/fragment shaders and the shader ISA, register files,
-  a shader assembler, programmable materials, 1280×720 and shader demos.
+- **Shader ISA and core** — `shader_core.sv`: 24-bit instructions (op, rd, ra,
+  rb, rc), 64-entry program memory, 32 × 24-bit signed Q12.12 registers; ops
+  NOP, MOV, ADD, SUB, MUL (`(ra*rb)>>>12`), MAD, MIN, MAX, HALT. Uniforms
+  u0..u3 → R4..R7, u4..u19 → R16..R31; inputs load into R0..R3; results read
+  from R8..R12. Two instances: vertex core in `xform.sv`, fragment core in
+  `gpu.sv`.
+- **Programmable vertex shader and transform** — per command `vsh_en` /
+  `vsh_entry`: `xform.sv` runs the vertex program over the three object-space
+  vertices, takes clip (x,y,z,w) from R8..R11 and a per-vertex light from
+  R12, then does the 24-bit perspective divide and viewport transform. The
+  fixed Q6.12 matrix path remains when the shader is off.
+  [xform evidence](evidence/v0.8/xform.txt)
+- **Hardware lighting** — the vertex program computes light per vertex
+  (clamp(255 − 20·z) in the test/demo program); with `vsh_en` these values
+  replace the host `light_a..c` inputs for interpolation.
+- **Programmable fragment shader** — `fsh_en` / `fsh_entry` per draw: after
+  sampling/filtering (or untextured colour) the fragment core runs with
+  R0 = light, R1..R3 = R,G,B and outputs from R8..R10; depth test, 16-bit
+  depth, alpha and packing stay fixed-function. Fragment shaders use the
+  multi-cycle control path.
+- **Shader assembler (Rust)** — `tools/shader_asm.rs` (standalone rustc, no
+  crates) assembles `tools/progs/demo.s` (vertex MVP + light program and
+  pass-through / tint / invert fragment programs) to 44 24-bit words.
+  [Assembled program](evidence/v0.8/demo_prog.hex)
+- **1280 × 720 support** — raster widened to 11-bit coordinates/edges/weights
+  (max 2047, area2 24-bit, interpolators 40-bit); `make test720` builds and
+  runs the clear/clip and texture suites at 1280×720. Framebuffer + depth at
+  that size (2 × 1.8 MB) need external memory in hardware.
+- **Verification** — `shader_test.cpp` in `make test`: vertex-shader geometry
+  equals the fixed transform frame-for-frame; shader light equals the
+  modelled host light; fragment pass-through, ×0.5 tint and invert match
+  direct renders; textured bilinear + fragment program equals the fixed
+  light-255 path. [Shader evidence](evidence/v0.8/shader.txt) ·
+  [Full results](evidence/v0.8/results.txt)
+- **Shader demo (scene 10)** — three cubes positioned in object space,
+  transformed entirely by the vertex shader through a per-frame MVP in
+  uniforms, shaded by three fragment programs (texture pass-through, ×0.75
+  tint, invert) and vertex-shader light. `make demo10`, 80 frames 800..879.
+  [Contact sheet](evidence/v0.8/scenes.svg)
+- **SIMD/SIMT evaluation** — v0.8 uses a scalar 24-bit datapath (one
+  instruction/cycle, two cores: vertex + fragment); wide SIMD is deferred to
+  the performance milestone.
+- **Still open** — homogeneous frustum clipping in hardware (host clips the
+  demos; w ≤ 0 is treated as 1), shader-compiler optimisation and ECP5
+  map/route for the added cores.
 
 ## v0.7 development • Parallel architecture (in progress)
 

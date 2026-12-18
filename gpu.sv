@@ -10,7 +10,7 @@ module gpu #(
   parameter integer H=160
 )(
  input logic clk, reset, start, clear,
- input logic [9:0] ax,ay,bx,by,cx,cy,
+ input logic [10:0] ax,ay,bx,by,cx,cy,
  input logic [23:0] color,
  input logic [15:0] depth,
  input logic smooth_en,
@@ -29,11 +29,19 @@ module gpu #(
  input logic signed [17:0] m00,m01,m02,m03,m10,m11,m12,m13,
  input logic signed [17:0] m20,m21,m22,m23,m30,m31,m32,m33,
  input logic signed [17:0] v0x,v0y,v0z,v1x,v1y,v1z,v2x,v2y,v2z,
+ input logic vsh_en, fsh_en,
+ input logic [5:0] vsh_entry, fsh_entry,
+ input logic sh_pwe,
+ input logic [5:0] sh_paddr,
+ input logic [23:0] sh_pdata,
+ input logic sh_uwe,
+ input logic [4:0] sh_uaddr,
+ input logic [23:0] sh_udata,
  output logic tex_req,
  output logic [17:0] tex_addr,
  input logic tex_ok, tex_rsp,
  input logic [15:0] tex_data,
- input logic [9:0] read_x, read_y,
+ input logic [10:0] read_x, read_y,
  output wire [15:0] read_pixel,
  output logic busy, done
 );
@@ -41,21 +49,21 @@ module gpu #(
  localparam integer AW=$clog2(FB);
  localparam integer FE=33;
  localparam [AW-1:0] WC=AW'(W), LAST=AW'(FB-1);
- localparam [9:0] W10=10'(W), H10=10'(H);
- localparam [2:0] IDLE=0, CHECK=1, TEX=2, SHADE=3, SHADE2=4, WRITE=5;
+ localparam [10:0] W11=11'(W), H11=11'(H);
+ localparam [2:0] IDLE=0, CHECK=1, TEX=2, SHADE=3, SHADE2=4, WRITE=5, FSH=6;
  logic [15:0] pixels[0:FB-1];
  logic [15:0] zbuf[0:FB-1];
  logic [15:0] fill;
  logic [AW-1:0] cursor;
  logic clearing,drawing,valid,finished,clear_done,draw_done,draining;
- logic [9:0] x,y;
+ logic [10:0] x,y;
  logic [23:0] rgb;
  logic [2:0] state;
 
  function automatic [15:0] pack565(input logic [7:0] r,g,b);
    pack565={r[7:3],g[7:2],b[7:3]};
  endfunction
- function automatic [AW-1:0] addr(input logic [9:0] px,py);
+ function automatic [AW-1:0] addr(input logic [10:0] px,py);
    addr=AW'(py)*WC+AW'(px);
  endfunction
  // RGB565 channel expansion to 8 bits by bit replication.
@@ -90,15 +98,19 @@ module gpu #(
  endfunction
 
  // ---- raster core -------------------------------------------------------
- logic [20:0] wa,wb,wc,area2;
+ logic [23:0] wa,wb,wc,area2;
  logic advance;
  // optional hardware vertex transform before rasterisation
  logic xf_start, xf_wait, xf_busy, xf_done;
- logic [9:0] xv0,yv0,xv1,yv1,xv2,yv2;
+ logic [10:0] xv0,yv0,xv1,yv1,xv2,yv2;
+ logic [7:0] xl0,xl1,xl2;
  xform #(.W(W),.H(H)) xf(.clk,.reset,.start(xf_start),
    .m00,.m01,.m02,.m03,.m10,.m11,.m12,.m13,.m20,.m21,.m22,.m23,.m30,.m31,.m32,.m33,
    .v0x,.v0y,.v0z,.v1x,.v1y,.v1z,.v2x,.v2y,.v2z,
+   .sh_en(vsh_en),.v_entry(vsh_entry),
+   .sh_pwe,.sh_paddr,.sh_pdata,.sh_uwe,.sh_uaddr,.sh_udata,
    .x0(xv0),.y0(yv0),.x1(xv1),.y1(yv1),.x2(xv2),.y2(yv2),
+   .l0(xl0),.l1(xl1),.l2(xl2),
    .busy(xf_busy),.done(xf_done));
  wire cmd_take=start && !busy && !clear;
  wire xf_go=xf_wait && xf_done;
@@ -110,8 +122,8 @@ module gpu #(
    .bx(xf_wait?xv1:bx),.by(xf_wait?yv1:by),
    .cx(xf_wait?xv2:cx),.cy(xf_wait?yv2:cy),
    .color,.busy(drawing),.valid,.done(finished),.x,.y,.rgb);
- wire sample_valid=valid && x<W10 && y<H10;
- wire [20:0] iwa={21{sample_valid}}&wa, iwb={21{sample_valid}}&wb, iwc={21{sample_valid}}&wc;
+ wire sample_valid=valid && x<W11 && y<H11;
+ wire [23:0] iwa={24{sample_valid}}&wa, iwb={24{sample_valid}}&wb, iwc={24{sample_valid}}&wc;
 
  // ---- command latches ---------------------------------------------------
  logic [15:0] za,zb,zc;
@@ -138,12 +150,12 @@ module gpu #(
 
  // ---- pipeline alignment ------------------------------------------------
  logic [FE:0] vpipe;
- logic [9:0] xd[0:FE],yd[0:FE];
+ logic [10:0] xd[0:FE],yd[0:FE];
  logic [15:0] z_d[0:16];
  logic [7:0] l_d[0:16];
 
  // ---- back end state ----------------------------------------------------
- logic [9:0] px,py;
+ logic [10:0] px,py;
  logic [15:0] pz,old_z,old_c;
  logic [7:0] plight;
  logic [15:0] pu,pv;
@@ -159,11 +171,11 @@ module gpu #(
  // slots carry it alongside the fixed-latency texel response; then the
  // write stage commits through the shared write port.
  logic a_v;
- logic [9:0] a_x,a_y;
+ logic [10:0] a_x,a_y;
  logic [15:0] a_z;
  logic [7:0] a_l;
  logic [1:0] fs_v;
- logic [9:0] fs_x[0:1],fs_y[0:1];
+ logic [10:0] fs_x[0:1],fs_y[0:1];
  logic [15:0] fs_z[0:1],fs_oz[0:1],fs_oc[0:1];
  logic [7:0] fs_l[0:1];
  logic w_valid,w_pass;
@@ -181,7 +193,7 @@ module gpu #(
  wire [7:0] fuc=wcoord({1'b0,u_out[15:8]},fmask9[7:0],wrap_r);
  wire [7:0] fvc=wcoord({1'b0,v_out[15:8]},fmask9[7:0],wrap_r);
  wire [17:0] fast_addr=tex_base_r+({10'd0,fvc}<<tex_log2_r)+{10'd0,fuc};
- wire fast_mode=!tex_en_r||!bil_r;
+ wire fast_mode=!fsh_en_r&&(!tex_en_r||!bil_r);
  assign tex_req=fast_mode ? (tex_en_r && vpipe[FE]) : ((state==TEX) && (req_idx<nreq));
  assign tex_addr=fast_mode ? fast_addr : tex_base_r+({10'd0,vco}<<tex_log2_r)+{10'd0,uco};
 
@@ -218,6 +230,25 @@ module gpu #(
  wire [15:0] fast_out=pack565(fbl_r,fbl_g,fbl_b);
  wire fast_pass=fs_z[1]<=fs_oz[1];
 
+ // fragment shader core (v0.8): runs the fragment program on the filtered
+ // colour and interpolated light. R0 = light Q12.12, R1..R3 = R,G,B,
+ // R8..R10 hold the output channels (taken from bits 19:12).
+ logic fsh_en_r, vsh_en_r;
+ logic [5:0] fsh_entry_r;
+ wire signed [23:0] f_in0=$signed({4'b0,plight,12'b0});
+ wire signed [23:0] f_in1=$signed({4'b0,cr,12'b0});
+ wire signed [23:0] f_in2=$signed({4'b0,cg,12'b0});
+ wire signed [23:0] f_in3=$signed({4'b0,cb,12'b0});
+ wire signed [23:0] f_o0,f_o1,f_o2,f_o3,f_o4;
+ wire f_busy,f_done;
+ shader_core fs(.clk,.reset,
+   .pwe(sh_pwe),.paddr(sh_paddr),.pdata(sh_pdata),
+   .uwe(sh_uwe),.uaddr(sh_uaddr),.udata(sh_udata),
+   .start(state==FSH),.entry(fsh_entry_r),
+   .in0(f_in0),.in1(f_in1),.in2(f_in2),.in3(f_in3),
+   .o0(f_o0),.o1(f_o1),.o2(f_o2),.o3(f_o3),.o4(f_o4),
+   .busy(f_busy),.done(f_done));
+
  // ---- shared memory ports -----------------------------------------------
  wire [AW-1:0] daddr=addr(xd[FE],yd[FE]);
  wire [AW-1:0] raddr=busy?daddr:addr(read_x,read_y);
@@ -229,7 +260,7 @@ module gpu #(
  wire [AW-1:0] waddr=do_clear?cursor:(do_slow?paddr:w_addr);
  wire [15:0] wdata=do_clear?fill:(do_slow?out565:w_color);
  wire [15:0] wdepth=do_clear?16'hffff:(do_slow?pz:w_z);
- assign read_pixel=(!busy && read_x<W10 && read_y<H10)?rpix:16'd0;
+ assign read_pixel=(!busy && read_x<W11 && read_y<H11)?rpix:16'd0;
 
  assign busy=clearing||drawing||finished||draining||(|vpipe)||(state!=IDLE)||a_v||(|fs_v)||w_valid||xf_wait||xf_busy;
  assign done=clear_done||draw_done;
@@ -238,7 +269,7 @@ module gpu #(
  always_ff @(posedge clk) begin
    clear_done<=0; draw_done<=0;
    if(reset) begin
-     clearing<=0; state<=IDLE; draining<=0; vpipe<=0; a_v<=0; fs_v<=0; w_valid<=0; xf_wait<=0;
+     clearing<=0; state<=IDLE; draining<=0; vpipe<=0; a_v<=0; fs_v<=0; w_valid<=0; xf_wait<=0; fsh_en_r<=0; fsh_entry_r<=0; vsh_en_r<=0;
    end else begin
      if(start && !busy && clear) begin
        fill<=pack565(color[23:16],color[15:8],color[7:0]); cursor<=0; clearing<=1;
@@ -254,8 +285,10 @@ module gpu #(
        tex_base_r<=tex_base; tex_log2_r<=tex_log2; wrap_r<=tex_wrap; bil_r<=tex_bilinear;
        tex_en_r<=tex_en; blend_r<=blend_en; alpha_r<=alpha; color_r<=color;
        if(xform_en) xf_wait<=1'b1;
+       fsh_en_r<=fsh_en; fsh_entry_r<=fsh_entry; vsh_en_r<=vsh_en;
      end
      if(xf_go) xf_wait<=1'b0;
+     if(xf_go && vsh_en_r) begin la<=xl0; lb<=xl1; lc<=xl2; end
 
      // single framebuffer / depth write port
      if(we) begin pixels[waddr]<=wdata; zbuf[waddr]<=wdepth; end
@@ -296,15 +329,17 @@ module gpu #(
        // all texel requests and shading.
        CHECK: begin
          old_z<=rz; old_c<=rpix;
-         if(pz<=rz) begin req_idx<=0; rx_cnt<=0; state<=TEX; end
-         else state<=IDLE;
+         if(pz<=rz) begin
+           if(tex_en_r) begin req_idx<=0; rx_cnt<=0; state<=TEX; end
+           else state<=FSH;
+         end else state<=IDLE;
        end
        TEX: begin
          if(tex_req && tex_ok) req_idx<=req_idx+1'b1;
          if(tex_rsp) begin
            texel[rx_cnt[1:0]]<=tex_data;
            rx_cnt<=rx_cnt+1'b1;
-           if(rx_cnt+3'd1==nreq) state<=SHADE;
+           if(rx_cnt+3'd1==nreq) state<=fsh_en_r?FSH:SHADE;
          end
        end
        // Split filtering and light modulation so the bilerp multipliers
@@ -315,6 +350,10 @@ module gpu #(
        end
        SHADE2: begin
          src_r<=shade(fsh_r,plight); src_g<=shade(fsh_g,plight); src_b<=shade(fsh_b,plight);
+         state<=WRITE;
+       end
+       FSH: if(f_done) begin
+         src_r<=f_o0[19:12]; src_g<=f_o1[19:12]; src_b<=f_o2[19:12];
          state<=WRITE;
        end
        WRITE: state<=IDLE;
@@ -333,11 +372,11 @@ endmodule
 // For covered pixels sum <= area2 * 65535 < 2^37.
 module interp16(
  input logic clk, en,
- input logic [20:0] wa,wb,wc,area2,
+ input logic [23:0] wa,wb,wc,area2,
  input logic [15:0] a,b,c,
  output logic [15:0] value
 );
- localparam integer SB=37;
+ localparam integer SB=40;
  logic [SB-1:0] rem[0:16];
  logic [15:0] q[0:16];
  always_ff @(posedge clk) if(en) begin

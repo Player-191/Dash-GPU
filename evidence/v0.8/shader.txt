@@ -1,0 +1,22 @@
+Dash-GPU v0.8 development - programmable shader core and tests, simulation only
+Verilator 5.054, g++ 12.2.0, rustc 1.100.1
+make shader-test VERILATOR=verilator-cli
+PASS shaders: vertex shader geometry, shader light, fragment pass/tint/invert, textured fragment
+ISA: 24-bit instruction [23:20] op, [19:15] rd, [14:10] ra, [9:5] rb, [4:0] rc.
+Ops: 0 NOP, 1 MOV, 2 ADD, 3 SUB, 4 MUL ((ra*rb)>>>12, low 24 bits), 5 MAD, 6 MIN, 7 MAX, 8 HALT.
+64 x 24-bit program memory, 32 x 24-bit signed Q12.12 registers per core.
+Uniforms u0..u3 -> R4..R7, u4..u19 -> R16..R31 (host writable).
+Vertex shader inputs R0..R3 = (x,y,z,1) Q6.12 extended; outputs R8..R11 = clip
+(x,y,z,w), R12 = light Q12.12 (bits 19:12 used as 8-bit light). Fragment
+shader inputs R0 = light Q12.12, R1..R3 = R,G,B (value*4096); outputs R8..R10
+channels (bits 19:12). start loads R0..R3 and pc; HALT pulses done.
+Rust assembler tools/shader_asm.rs assembles tools/progs/demo.s to 44 words
+(evidence/v0.8/demo_prog.hex); u0..u3 map to r4..r7, u4..u19 to r16..r31.
+Demo scene 10 (./obj_demo/Vgpu 10): 3 cubes transformed by the vertex shader
+(MVP in uniforms) with fragment programs pass-through / tint 0.75 / invert;
+80 frames 800..879, 45 s; sha256 of concatenated frames:
+d54d7a97361d4ab77c8ed18b9428261097657d453f0319e6242ee864268de34d
+xform unit unchanged behaviour: 16 random MVP triangles, max float error 0.50 px.
+1280x720: make test720 PASS (clear/clipping, texture nearest/bilinear/wrap/
+clamp/alpha/16-bit depth) in 31 s build+run.
+Not re-run for this increment: ECP5 map/route with the shader cores.
