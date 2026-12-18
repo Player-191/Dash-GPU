@@ -1,0 +1,19 @@
+Dash-GPU v0.8 development - full verification, simulation only
+Verilator 5.054, g++ 12.2.0, GNU Make 4.3, rustc 1.100.1
+make test VERILATOR=verilator-cli
+PASS 255 triangles, 1266954 accepted pixels
+PASS 65536 read addresses and 38400 post-reset pixels
+PASS depth order, ties, pipeline drain, far plane, depth clear
+PASS 36 cube orientations x two face orders
+PASS 153600 crossing samples including winding, depth ties and light ramp
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+PASS parameter resolution clear, clipping and wide untextured draw
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+PASS dash_host register bus: clear, triangle, status, readback
+PASS xform: 16 random MVP triangles match fixed-point model, max float error 0.50 px
+PASS shaders: vertex shader geometry, shader light, fragment pass/tint/invert, textured fragment
+PASS parameter resolution clear, clipping and wide untextured draw
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+
+Note: the pair of resolution lines before the host line is test480 (640x480);
+the second pair at the end is test720 (1280x720).

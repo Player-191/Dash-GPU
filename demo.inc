@@ -624,6 +624,87 @@ static void sc_showcase(double t){
   }
 }
 
+
+// ---------- scene 10: hardware shaders showcase ----------
+static uint32_t sh_ins(int op,int rd,int ra,int rb,int rc){
+  return ((uint32_t)op<<20)|((uint32_t)rd<<15)|((uint32_t)ra<<10)|((uint32_t)rb<<5)|(uint32_t)rc;
+}
+static void sh_pw(int addr,uint32_t w){g.sh_uwe=0;g.sh_pwe=1;g.sh_paddr=addr;g.sh_pdata=w&0xFFFFFF;tick();g.sh_pwe=0;}
+static void sh_uw(int idx,long long v){g.sh_pwe=0;g.sh_uwe=1;g.sh_uaddr=idx;g.sh_udata=((uint32_t)v)&0xFFFFFF;tick();g.sh_uwe=0;}
+static void sdraw(int col,int texbase,int bil,int entry,uint32_t* qv,double* uv){
+  g.v0x=qv[0];g.v0y=qv[1];g.v0z=qv[2];g.v1x=qv[3];g.v1y=qv[4];g.v1z=qv[5];g.v2x=qv[6];g.v2y=qv[7];g.v2z=qv[8];
+  g.xform_en=1;g.vsh_en=1;g.vsh_entry=0;g.fsh_en=1;g.fsh_entry=entry;
+  g.tex_en=texbase>=0?1:0;g.tex_base=texbase<0?0:texbase;g.tex_log2=5;g.tex_wrap=1;g.tex_bilinear=bil;
+  g.smooth_en=1;g.blend_en=0;g.alpha=15;
+  g.depth=500;g.depth_b=500;g.depth_c=500;g.light_a=255;g.light_b=255;g.light_c=255;
+  unsigned short uw[3],vw[3];
+  for(int i=0;i<3;i++){
+    long I=43;long U=lround(uv[i*2]*256.0)&0xffff;long V=lround(uv[i*2+1]*256.0)&0xffff;
+    uw[i]=(unsigned short)((U*I+128)>>8);vw[i]=(unsigned short)((V*I+128)>>8);
+  }
+  g.uw_a=uw[0];g.uw_b=uw[1];g.uw_c=uw[2];g.vw_a=vw[0];g.vw_b=vw[1];g.vw_c=vw[2];
+  g.iw_a=43;g.iw_b=43;g.iw_c=43;
+  issue(false,col,{0,0},{0,0},{0,0});
+  g.xform_en=0;g.vsh_en=0;g.fsh_en=0;g.tex_en=0;
+}
+static void sc_shaders(double t){
+  static bool up=false;
+  if(!up){
+    int pc=0;
+    for(int r=0;r<4;r++){
+      sh_pw(pc++,sh_ins(4,8+r,0,16+r*4,0));
+      sh_pw(pc++,sh_ins(5,8+r,1,16+r*4+1,8+r));
+      sh_pw(pc++,sh_ins(5,8+r,2,16+r*4+2,8+r));
+      sh_pw(pc++,sh_ins(5,8+r,3,16+r*4+3,8+r));
+    }
+    sh_pw(pc++,sh_ins(4,12,2,5,0)); sh_pw(pc++,sh_ins(3,12,4,12,0));
+    sh_pw(pc++,sh_ins(7,12,12,6,0)); sh_pw(pc++,sh_ins(6,12,12,4,0));
+    sh_pw(pc++,sh_ins(8,0,0,0,0));
+    while(pc<32) sh_pw(pc++,sh_ins(0,0,0,0,0));
+    sh_pw(pc++,sh_ins(1,8,1,0,0)); sh_pw(pc++,sh_ins(1,9,2,0,0)); sh_pw(pc++,sh_ins(1,10,3,0,0)); sh_pw(pc++,sh_ins(8,0,0,0,0));
+    sh_pw(pc++,sh_ins(4,8,1,7,0)); sh_pw(pc++,sh_ins(4,9,2,7,0)); sh_pw(pc++,sh_ins(4,10,3,7,0)); sh_pw(pc++,sh_ins(8,0,0,0,0));
+    sh_pw(pc++,sh_ins(3,8,4,1,0)); sh_pw(pc++,sh_ins(3,9,4,2,0)); sh_pw(pc++,sh_ins(3,10,4,3,0)); sh_pw(pc++,sh_ins(8,0,0,0,0));
+    up=true;
+  }
+  sh_uw(0,255*4096); sh_uw(1,20*4096); sh_uw(2,0); sh_uw(3,3072);
+  double ya=t,xa=0.35;
+  double cy=cos(ya),sy=sin(ya),cx=cos(xa),sx=sin(xa);
+  double R[3][3]={{cy,0,sy},{sx*sy,cx,-sx*cy},{-cx*sy,sx,cx*cy}};
+  for(int r=0;r<3;r++)for(int c=0;c<3;c++) sh_uw(4+r*4+c,lround(R[r][c]*4096));
+  sh_uw(4+12,0); sh_uw(4+13,0); sh_uw(4+14,0); sh_uw(4+15,lround(5.2*4096));
+  wipe(0x0a1020);
+  M3 cam=m_mul(m_trans(0,0.4,6.5),m_rotx(-0.30));
+  quad3(cam,{-3,-1.15,2},{3,-1.15,2},{24,-1.15,34},{-24,-1.15,34},{0,1,0},B_CHK64,64,0,224,224,0,1);
+  static const int faces[6][4]={{0,1,3,2},{4,5,7,6},{0,1,5,4},{2,3,7,6},{0,2,6,4},{1,3,7,5}};
+  double cen[3][3]={{-1.45,0,0},{0,0.15,0.3},{1.45,-0.1,-0.2}};
+  int tb[3]={B_CHK32,B_DOTS32,-1};
+  int ent[3]={32,36,40};
+  double h=0.55;
+  for(int k=0;k<3;k++){
+    auto qv=[&](int i){double x=cen[k][0]+((i&1)?h:-h),y=cen[k][1]+((i&2)?h:-h),z=cen[k][2]+((i&4)?h:-h);
+      return (uint32_t)((long(lround(x*4096))&0x3FFFF)|((long(lround(y*4096))&0x3FFFF)<<0));};
+    // build cube vertices as Q6.12 fields
+    uint32_t V[8][3];
+    for(int i=0;i<8;i++){
+      V[i][0]=(uint32_t)(lround((cen[k][0]+((i&1)?h:-h))*4096)&0x3FFFF);
+      V[i][1]=(uint32_t)(lround((cen[k][1]+((i&2)?h:-h))*4096)&0x3FFFF);
+      V[i][2]=(uint32_t)(lround((cen[k][2]+((i&4)?h:-h))*4096)&0x3FFFF);
+    }
+    for(int f=0;f<6;f++){
+      const int* q=faces[f];
+      double fu[4]={0,32,32,0},fv[4]={0,0,32,32};
+      for(int tri=0;tri<2;tri++){
+        int a=q[tri==0?0:0],b=q[tri==0?1:2],c=q[tri==0?2:3];
+        uint32_t qv[9]={V[a][0],V[a][1],V[a][2],V[b][0],V[b][1],V[b][2],V[c][0],V[c][1],V[c][2]};
+        int ia=(tri==0)?0:0,ib=(tri==0)?1:2,ic=(tri==0)?2:3;
+        double uv[6]={fu[ia],fv[ia],fu[ib],fv[ib],fu[ic],fv[ic]};
+        // tex base must be positive for texbase>=0 test; B_* are positive
+        sdraw(k==2?0x9cd0f0:0,tb[k],1,ent[k],qv,uv);
+      }
+    }
+  }
+}
+
 static void demo_scene(int id,double t){
   switch(id){
     case 0: sc_cube(t); break;
@@ -636,10 +717,11 @@ static void demo_scene(int id,double t){
     case 7: sc_overdraw(t); break;
     case 8: sc_multi(t); break;
     case 9: sc_showcase(t); break;
+    case 10: sc_shaders(t); break;
   }
 }
 int main(int argc,char** argv){
-  require(argc==2,"supply scene index 0..9");
+  require(argc==2,"supply scene index 0..10");
   int id=std::atoi(argv[1]);
   demo_init();
   g.reset=1;tick();g.reset=0;

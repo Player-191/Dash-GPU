@@ -8,7 +8,13 @@
 #include <cstdint>
 #include <algorithm>
 Vgpu g;
-constexpr int W=640,H=480;
+#ifndef DASH_W
+#define DASH_W 640
+#endif
+#ifndef DASH_H
+#define DASH_H 480
+#endif
+constexpr int W=DASH_W,H=DASH_H;
 struct P{int x,y;};
 void require(bool ok,const char* msg){ if(!ok){fprintf(stderr,"FAIL: %s\n",msg);exit(1);} }
 struct TexMem {
@@ -43,7 +49,7 @@ int issue(bool clear,int col,P a={},P b={},P c={}){
   require(!g.busy,"early done");
   return cycles;
 }
-void wipe(int c){require(issue(true,c)==W*H,"clear length 640x480");}
+void wipe(int c){require(issue(true,c)==W*H,"clear length W*H");}
 int readpx(int x,int y){g.read_x=x;g.read_y=y;tick();return g.read_pixel;}
 #include "texture.inc"
 int main(){
@@ -52,9 +58,9 @@ int main(){
   require(issue(true,0x204060)==W*H,"clear length 307200");
   require(issue(false,0xff0000,{100,100},{600,100},{350,400})<4000000,"wide draw");
   require(readpx(400,200)==pack(0xff0000),"wide pixel");
-  require(readpx(639,479)==pack(0x204060),"corner clear");
+  require(readpx(W-1,H-1)==pack(0x204060),"corner clear");
   require(readpx(50,300)==pack(0x204060),"outside triangle clear");
-  puts("PASS 640x480 clear, clipping and wide untextured draw");
+  puts("PASS parameter resolution clear, clipping and wide untextured draw");
   texture_tests();
   return 0;
 }

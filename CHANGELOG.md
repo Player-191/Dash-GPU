@@ -1,19 +1,22 @@
 # Dash-GPU version history
 
-## v0.8 development · Programmable GPU architecture (in progress)
+## v0.8 development · Programmable GPU architecture (core complete)
 
-- Added **hardware vertex transformation** (\`xform.sv\`): fixed-point
-  Q6.12 4×4 matrix multiply, perspective divide and viewport transform;
-  \`xform_en\` selects it per command, the existing screen-space path is
-  unchanged. [Evidence](evidence/v0.8/xform.txt)
-- Added \`xform_test.cpp\` to \`make test\`: 16 random MVP triangles rendered
-  through the hardware transform match the bit-exact model (max float
-  error 0.50 px).
-- \`dash_host\` now holds the matrix (0x50..0x5F), object vertices
-  (0x60..0x68) and CTRL bit 7.
-- Still open for v0.8: homogeneous clipping, hardware lighting,
-  programmable vertex/fragment shaders with an ISA and register files, a
-  shader assembler, programmable materials, 1280×720, shader demos.
+- Added `shader_core.sv`: 24-bit shader ISA (MOV/ADD/SUB/MUL/MAD/MIN/MAX/HALT),
+  64-word program memory, 32×24-bit Q12.12 register file, host uniform banks.
+- Added programmable vertex shader in `xform.sv` (clip from R8..R11, light
+  from R12), programmable fragment shader in `gpu.sv` (R0 light, R1..R3 RGB,
+  R8..R10 out), `vsh_en`/`fsh_en` and entry selects per draw, and 5-bit
+  uniform addressing (u0..u19).
+- Hardware lighting: vertex-shader-computed per-vertex light replaces host
+  light inputs.
+- Widened the raster and interpolators to 11-bit coordinates for 1280×720;
+  added `make test720` (passes clear/clip and texture suites).
+- Added `shader_test.cpp` to `make test`, a standalone Rust assembler
+  (`tools/shader_asm.rs`) with `tools/progs/demo.s` (44 words recorded in
+  `evidence/v0.8/demo_prog.hex`), and shader demo scene 10 (`make demo10`).
+- Still open: homogeneous clipping in hardware, SIMD execution, ECP5
+  map/route for the shader cores.
 
 ## v0.7 development · High-performance architecture (in progress)
 
