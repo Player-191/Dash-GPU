@@ -1,0 +1,229 @@
+Dash-GPU v0.8 differential fuzz results
+=======================================
+Date: 2026-12-18 (UTC)
+Environment: Debian 12 Linux, g++ 12.2.0, Verilator 5.054 (verilator-cli python wheel), Python 3.11.2
+Repo copy: /workspace/swarm/fuzz/repo  (RTL snapshot taken at 05:11 UTC; gpu.sv raster.sv xform.sv shader_core.sv clip.sv verified byte-identical to git HEAD 8ec4ec1c8f95727c3de3e09450737ca2783fbc36 via 'git show HEAD:<f> | cmp'; only fuzz_test.cpp and the Makefile fuzz target were added)
+Original repo /workspace/Dash-GPU: not modified by this session (a concurrent external process changed its working-tree gpu.sv at 05:45 UTC, after this snapshot was taken; that pipelined-bilinear change is not covered by these results).
+
+Exact command (build + run; full raw output below):
+  cd /workspace/swarm/fuzz/repo
+  make fuzz VERILATOR=verilator-cli CASES=200 SEED=20261218
+
+Single-case reproduction (deterministic; verified to reproduce the same mismatch count/first pixel):
+  ./obj_fuzz/Vgpu 200 20261218 145
+  -> case 145 FAIL kind=4 draws=1 seed=0xCAB58835E6713B49 mismatches=13061 first=(1,1) got=3F40 want=B1A0
+
+Minimal reproducers:
+  ./obj_fuzz/Vgpu repro
+
+Summary of the captured run
+---------------------------
+cases=200  PASS=193  FAIL=7  (exit code 1; make exit 2)
+Failed cases (all kind=4 fragment-shader dynamic-input cases):
+  053 seed=0x7D003009286DB17F mismatches=10367 first=(2,0) got=B38E want=C61B
+  063 seed=0xCB318FA74DE7A62B mismatches=10325 first=(2,0) got=6C4D want=6A4D
+  121 seed=0xF436C156C6B8A5FC mismatches=2646  first=(88,59) got=36FE want=39F2
+  134 seed=0xA2F8EB9442D09997 mismatches=18781 first=(1,1) got=42E8 want=556A
+  145 seed=0xCAB58835E6713B49 mismatches=13061 first=(1,1) got=3F40 want=B1A0
+  148 seed=0x02411B92BAEE8B38 mismatches=1634  first=(3,14) got=EA40 want=EA60
+  171 seed=0xFA2ECA1099C255EB mismatches=258   first=(82,48) got=8824 want=8022
+All 180 non-shader cases passed bit-exactly (interior 94, partial-offscreen 40, far 6,
+degenerate 10, adversarial 30). 13/20 shader cases passed; all 10 constant-input
+shader-arithmetic cases passed. Stats: draws=332 covered_px=1389226 ref_px=12288000;
+tex off/nearest/bilinear=134/112/86; wrap/clamp=91/107; log2 4/5=108/90;
+blend off/on=208/124; alpha0=23 alpha15=84; smooth0/1=95/237; shader_draws=26;
+ref internal cov_err=0 wsum_err=0; uvdiv overflow covered_px=486414 cases=136
+(modeled as 16-bit saturation; exact texture.inc division would wrap).
+
+Findings: see README.md (Finding 1: genuine RTL fragment-shader one-pixel stale-result
+lag; Finding 2: uvdiv overflow saturation vs texture.inc exact division).
+======================================================================
+FULL BUILD+RUN OUTPUT: cd /workspace/swarm/fuzz/repo && make fuzz VERILATOR=verilator-cli CASES=200 SEED=20261218
+======================================================================
+START 1797572958 2026-12-18 05:49:18
+verilator-cli --cc --exe --build -j 4 --Mdir obj_fuzz --top-module gpu gpu.sv raster.sv xform.sv shader_core.sv clip.sv fuzz_test.cpp
+make[1]: Entering directory '/run/csi/mount-root/nas/eab0d61a99b6696edb3d2aff87b585e8/swarm/fuzz/repo/obj_fuzz'
+make[1]: Nothing to be done for 'default'.
+make[1]: Leaving directory '/run/csi/mount-root/nas/eab0d61a99b6696edb3d2aff87b585e8/swarm/fuzz/repo/obj_fuzz'
+- V e r i l a t i o n   R e p o r t: Verilator 5.054 2026-11-01 rev vUNKNOWN-built20261210-bbb60a4 (mod)
+- Verilator: Built from 0.000 MB sources in 0 modules, into 0.000 MB in 0 C++ files needing 0.000 MB
+- Verilator: Walltime 5.578 s (elab=0.000, cvt=0.000, bld=3.274); cpu 0.004 s on 4 threads; allocated 13.320 MB
+./obj_fuzz/Vgpu 200 20261218
+# Dash-GPU v0.8 differential fuzz: cases=200 seed=20261218 only=-1
+# RTL build: gpu top W=240 H=160; TexMem latency=4 ticks; ref uvdiv: 16-bit saturating
+case 053 FAIL kind=4 adv=-1 draws=2 seed=0x7D003009286DB17F mismatches=10367 first=(2,0) got=B38E want=C61B
+    mismatch (2,0) got=B38E want=C61B owner_draw=1
+    mismatch (3,0) got=C61B want=B38E owner_draw=1
+    mismatch (5,0) got=B38E want=C61B owner_draw=1
+    mismatch (9,0) got=C61B want=C8D2 owner_draw=1
+    mismatch (11,0) got=C8D2 want=DEC2 owner_draw=1
+    mismatch (13,0) got=DEC2 want=A928 owner_draw=1
+    mismatch (16,0) got=A928 want=DA7C owner_draw=1
+    mismatch (19,0) got=DA7C want=A928 owner_draw=1
+    neighbor refs around (2,0): left=B38E right=B38E up=FFFFFFFF down=B1F5
+    draw 0: A=(233,99) B=(113,35) C=(59,96) color=A57597 smooth=0
+      depth=51425/52617/56389 light=230/239/53
+      tex_en=1 base=75776 log2=4 wrap=0 bil=0 blend=0 alpha=2 fsh=1
+      uw=[34529,47839,1017] vw=[48332,42956,1910] iw=[188,166,63]
+    draw 1: A=(0,0) B=(239,0) C=(0,159) color=F34418 smooth=1
+      depth=43869/28239/57298 light=106/103/90
+      tex_en=1 base=75776 log2=4 wrap=1 bil=0 blend=0 alpha=0 fsh=1
+      uw=[51728,625,57262] vw=[20517,692,42407] iw=[220,46,232]
+    shader: entry=0 len=9 uniforms=[B7D6FA,2D6CE6,000510,FFF26E,FFFA10,C651F8,000D70,FFF8E5,4C81B5,F1FE54,A88FA9,FFF56C,000D13,4F6EEA,000F4D,FFF8C9,000EF5,0000A6,41F070,EE67C4]
+    prog=[140400,148800,150C00,0750B2,671C49,76DCE6,66D8B7,36CCE1,800000]
+case 063 FAIL kind=4 adv=-1 draws=2 seed=0xCB318FA74DE7A62B mismatches=10325 first=(2,0) got=6C4D want=6A4D
+    mismatch (2,0) got=6C4D want=6A4D owner_draw=1
+    mismatch (4,0) got=6A4D want=686D owner_draw=1
+    mismatch (6,0) got=686D want=6E8D owner_draw=1
+    mismatch (8,0) got=6E8D want=6C8D owner_draw=1
+    mismatch (10,0) got=6C8D want=6AAD owner_draw=1
+    mismatch (11,0) got=6AAD want=68CD owner_draw=1
+    mismatch (13,0) got=68CD want=6ECD owner_draw=1
+    mismatch (15,0) got=6ECD want=6CED owner_draw=1
+    neighbor refs around (2,0): left=6C4D right=6A4D up=FFFFFFFF down=6C4D
+    draw 0: A=(152,51) B=(210,39) C=(136,14) color=49B497 smooth=0
+      depth=53064/24878/3368 light=31/87/164
+      tex_en=1 base=15360 log2=5 wrap=1 bil=1 blend=0 alpha=0 fsh=1
+      uw=[60050,39375,804] vw=[7987,2448,1696] iw=[151,226,212]
+    draw 1: A=(0,0) B=(239,159) C=(239,0) color=27197A smooth=1
+      depth=59341/2540/46498 light=215/135/86
+      tex_en=1 base=15360 log2=4 wrap=0 bil=0 blend=0 alpha=5 fsh=1
+      uw=[695,52786,7656] vw=[799,40946,670] iw=[29,35,30]
+    shader: entry=0 len=16 uniforms=[000701,6C02E2,D3D7A2,927048,FFF36C,E24EE0,FFF283,D692D6,1A6D40,BDBB7D,A8162D,65C956,FFF500,FFFEF5,FFFD7D,F553B5,98EF9B,0000F9,0002B5,FFF70B]
+    prog=[140400,148800,150C00,5480D1,355CF6,6400B6,171228,5616B5,058206,145DC6,6508F1,2796C1,754EC7,644DCA,3682B7,800000]
+case 121 FAIL kind=4 adv=-1 draws=2 seed=0xF436C156C6B8A5FC mismatches=2646 first=(88,59) got=36FE want=39F2
+    mismatch (88,59) got=36FE want=39F2 owner_draw=0
+    mismatch (87,60) got=F92A want=2CA4 owner_draw=0
+    mismatch (88,60) got=2CA4 want=C50A owner_draw=0
+    mismatch (89,60) got=C50A want=ADA1 owner_draw=0
+    mismatch (90,60) got=ADA1 want=4D63 owner_draw=0
+    mismatch (85,61) got=E77F want=FCD7 owner_draw=0
+    mismatch (86,61) got=FCD7 want=3F02 owner_draw=0
+    mismatch (87,61) got=3F02 want=B477 owner_draw=0
+    neighbor refs around (88,59): left=6A1D right=4222 up=4222 down=C50A
+    draw 0: A=(147,114) B=(23,96) C=(188,4) color=06B9C5 smooth=0
+      depth=37727/595/59295 light=255/255/255
+      tex_en=1 base=157696 log2=4 wrap=1 bil=0 blend=0 alpha=15 fsh=1
+      uw=[2456,15746,46519] vw=[1591,1199,60512] iw=[141,155,68]
+    draw 1: A=(239,159) B=(0,0) C=(239,0) color=4E5D31 smooth=1
+      depth=8029/52388/33916 light=58/253/238
+      tex_en=1 base=157696 log2=4 wrap=0 bil=0 blend=0 alpha=12 fsh=1
+      uw=[182,62966,874] vw=[7820,64383,1770] iw=[31,81,58]
+    shader: entry=16 len=16 uniforms=[EEFE09,0002D7,000EC8,F6BC45,0005A3,000B71,0439C1,FFFA09,4C2355,C4ACDD,50FABC,7574F4,36E7AE,FFFEBA,4CD585,FFFFB9,480432,E8FBF0,000189,FFF88A]
+    prog=[140400,148800,150C00,165605,56D6C7,74826A,459660,478270,16DD67,558425,2608B0,349987,371EEA,364A64,352987,800000]
+case 134 FAIL kind=4 adv=-1 draws=2 seed=0xA2F8EB9442D09997 mismatches=18781 first=(1,1) got=42E8 want=556A
+    mismatch (1,1) got=42E8 want=556A owner_draw=0
+    mismatch (1,2) got=4AE9 want=45A8 owner_draw=0
+    mismatch (2,2) got=45A8 want=9692 owner_draw=0
+    mismatch (3,2) got=9692 want=8AF1 owner_draw=0
+    mismatch (1,3) got=5ACB want=4CE9 owner_draw=0
+    mismatch (2,3) got=4CE9 want=A674 owner_draw=0
+    mismatch (3,3) got=A674 want=8AD1 owner_draw=0
+    mismatch (4,3) got=8AD1 want=C478 owner_draw=0
+    neighbor refs around (1,1): left=42E8 right=FED6 up=FED6 down=45A8
+    draw 0: A=(239,159) B=(0,0) C=(0,159) color=936837 smooth=0
+      depth=43511/64484/50516 light=111/178/15
+      tex_en=1 base=51200 log2=4 wrap=1 bil=1 blend=0 alpha=11 fsh=1
+      uw=[2730,2016,450] vw=[32752,1015,1092] iw=[134,59,56]
+    draw 1: A=(46,156) B=(12,118) C=(92,59) color=D2D8FE smooth=0
+      depth=9346/49181/42938 light=168/246/6
+      tex_en=0 base=51200 log2=5 wrap=1 bil=1 blend=1 alpha=11 fsh=1
+      uw=[58819,1729,7078] vw=[35108,7539,1123] iw=[196,255,250]
+    shader: entry=0 len=11 uniforms=[00034C,0000BC,8C3102,2C9717,000A42,000715,12D68B,D926B5,FFF29B,9F3BDF,FFF4E4,14F974,FFF220,000EDD,C94274,3EEDE9,0004C0,808D7C,FFF9CD,000078]
+    prog=[140400,148800,150C00,448816,6652A3,168253,278415,740462,7596E9,24A635,800000]
+case 145 FAIL kind=4 adv=-1 draws=1 seed=0xCAB58835E6713B49 mismatches=13061 first=(1,1) got=3F40 want=B1A0
+    mismatch (1,1) got=3F40 want=B1A0 owner_draw=0
+    mismatch (2,2) got=3F40 want=B1A0 owner_draw=0
+    mismatch (3,2) got=B1A0 want=B3E0 owner_draw=0
+    mismatch (1,3) got=C380 want=3F40 owner_draw=0
+    mismatch (2,3) got=3F40 want=B1A0 owner_draw=0
+    mismatch (4,3) got=B1A0 want=B3E0 owner_draw=0
+    mismatch (1,4) got=BCA0 want=8060 owner_draw=0
+    mismatch (2,4) got=8060 want=3F40 owner_draw=0
+    neighbor refs around (1,1): left=3F40 right=D165 up=D165 down=3F40
+    draw 0: A=(239,159) B=(0,159) C=(0,0) color=0E6DFD smooth=1
+      depth=48478/10212/9596 light=0/0/0
+      tex_en=1 base=137216 log2=4 wrap=1 bil=0 blend=0 alpha=8 fsh=1
+      uw=[43283,286,34393] vw=[21025,2044,60317] iw=[108,68,139]
+    shader: entry=0 len=11 uniforms=[F7A3FB,F38D32,0004D9,0007B4,55CAEF,0001DB,65993E,000CFB,093A06,000224,0006B1,000F3C,B89D95,FFF6AA,FFF38B,AC5A25,9E2F93,FFF040,0B6375,2179B1]
+    prog=[140400,148800,150C00,76C4D4,374E44,57D42A,25542A,350CB1,16CAE2,753AAE,800000]
+case 148 FAIL kind=4 adv=-1 draws=2 seed=0x02411B92BAEE8B38 mismatches=1634 first=(3,14) got=EA40 want=EA60
+    mismatch (3,14) got=EA40 want=EA60 owner_draw=0
+    mismatch (4,14) got=EA60 want=EB00 owner_draw=0
+    mismatch (5,14) got=EB00 want=EF20 owner_draw=0
+    mismatch (5,15) got=EC20 want=ED60 owner_draw=0
+    mismatch (6,15) got=ED60 want=EC20 owner_draw=0
+    mismatch (4,16) got=E9A0 want=EAE0 owner_draw=0
+    mismatch (5,16) got=EAE0 want=EE00 owner_draw=0
+    mismatch (6,16) got=EE00 want=E9A0 owner_draw=0
+    neighbor refs around (3,14): left=EA40 right=EB00 up=EC20 down=EC20
+    draw 0: A=(0,11) B=(55,44) C=(80,137) color=628EC6 smooth=1
+      depth=20813/10768/23092 light=0/0/0
+      tex_en=1 base=250880 log2=4 wrap=1 bil=1 blend=0 alpha=15 fsh=1
+      uw=[167,30675,5105] vw=[26,47175,1958] iw=[38,41,255]
+    draw 1: A=(0,159) B=(239,159) C=(0,0) color=6E07F6 smooth=0
+      depth=53826/33601/57779 light=204/103/64
+      tex_en=0 base=250880 log2=5 wrap=1 bil=0 blend=0 alpha=2 fsh=1
+      uw=[1591,1313,5286] vw=[278,467,55724] iw=[58,68,116]
+    shader: entry=0 len=12 uniforms=[DDD891,1D775F,528135,000599,B93677,23B09C,000C30,FFF775,FFFF68,AF9D13,9E1006,000C28,C74672,000652,A9EF12,FFF43F,E0A5CA,000950,000DEF,8195CA]
+    prog=[140400,148800,150C00,44C544,154AB1,17A237,544206,474E55,079657,441A48,065207,800000]
+case 171 FAIL kind=4 adv=-1 draws=2 seed=0xFA2ECA1099C255EB mismatches=258 first=(82,48) got=8824 want=8022
+    mismatch (82,48) got=8824 want=8022 owner_draw=1
+    mismatch (83,49) got=8823 want=7821 owner_draw=1
+    mismatch (84,49) got=7821 want=8023 owner_draw=1
+    mismatch (84,50) got=7822 want=7021 owner_draw=1
+    mismatch (85,50) got=7021 want=8823 owner_draw=1
+    mismatch (86,50) got=8823 want=8023 owner_draw=1
+    mismatch (85,51) got=8022 want=8023 owner_draw=1
+    mismatch (86,51) got=8023 want=8022 owner_draw=1
+    neighbor refs around (82,48): left=8824 right=8041 up=8041 down=8823
+    draw 0: A=(180,121) B=(17,31) C=(66,75) color=28BE91 smooth=1
+      depth=36013/43418/36073 light=123/95/55
+      tex_en=0 base=203776 log2=5 wrap=0 bil=1 blend=0 alpha=9 fsh=1
+      uw=[12554,236,29739] vw=[16824,459,63749] iw=[241,38,229]
+    draw 1: A=(146,80) B=(159,118) C=(78,46) color=F7EE5B smooth=1
+      depth=18894/2168/6857 light=164/230/220
+      tex_en=1 base=203776 log2=5 wrap=1 bil=0 blend=1 alpha=2 fsh=1
+      uw=[40425,34659,8344] vw=[12024,55030,836] iw=[21,161,33]
+    shader: entry=32 len=13 uniforms=[BF6F1A,FFF7B4,FFFDE3,000041,9CAAED,FFF794,00018E,FFFE33,4F5526,984EA5,5B2AB3,FFF3AD,FFF75E,FFFACA,FFF7FE,00089D,00049A,000043,000DB3,FFF819]
+    prog=[140400,148800,150C00,25DE27,469616,14C893,244488,4682E4,36AAED,562EA5,25DD31,34362C,800000]
+# outcomes: .....................................................F.........F
+#           .........................................................F......
+#           ......F..........F..F......................F....................
+#           ........
+STATS ran=200 pass=193 fail=7
+STATS draws=332 covered_px=1389226 ref_px=12288000
+STATS kinds interior=94 partial=40 far=6 degen=10 shader=20 adv=30
+STATS tex off=134 nearest=112 bilinear=86 wrap=91 clamp=107 log2_4=108 log2_5=90
+STATS blend off=208 on=124 alpha0=23 alpha15=84 smooth0=95 smooth1=237 shader_draws=26
+STATS uvdiv_overflow covered_px=486414 cases=136 (modeled as 16-bit saturation; exact texture.inc would wrap)
+STATS ref_internal cov_err=0 wsum_err=0
+FAILED_CASES: 53 63 121 134 145 148 171
+FUZZ FAIL
+make: *** [Makefile:36: fuzz] Error 1
+END 1797573269 2026-12-18 05:54:29
+EXIT=2
+
+======================================================================
+MINIMAL REPRODUCER OUTPUT: ./obj_fuzz/Vgpu repro
+======================================================================
+# Minimal reproducers for findings
+REPRO1 fragment_shader_pixel_lag: tri=(0,0),(16,0),(0,16) smooth=1 light=0/255/0 depth=1000 tex=0 blend=0 fsh=1 prog=[MOV R8,R0; MOV R9,R0; MOV R10,R0; HALT] (output=light)
+REPRO1 covered=120 mismatches=113 got_equals_previous_pixel_want=113
+REPRO1   pixel(0,0) got=0020 want=0020
+REPRO1   pixel(1,0) got=0020 want=10A2  <-- MISMATCH
+REPRO1   pixel(2,0) got=10A2 want=2124  <-- MISMATCH
+REPRO1   pixel(3,0) got=2124 want=31A6  <-- MISMATCH
+REPRO1   pixel(4,0) got=31A6 want=4228  <-- MISMATCH
+REPRO1   pixel(5,0) got=4228 want=52AA  <-- MISMATCH
+REPRO1   pixel(6,0) got=52AA want=632C  <-- MISMATCH
+REPRO1   pixel(7,0) got=632C want=73AE  <-- MISMATCH
+REPRO1 note: expected colour = pack565(light,light,light); hardware shows the previous covered pixel's light
+REPRO2 uvdiv_overflow_vs_texture_inc: tri=(0,0),(16,0),(0,16) smooth=0 depth=1000 tex=1 log2=4 wrap=1 nearest uw=256 vw=0 iw=1 at all vertices (valid encoding: u=255.996, w=255)
+REPRO2 interpolated U=(256<<8)/1=65536 -> uvdiv 16-bit quotient saturates to 0xFFFF; texture.inc exact division gives U=65536 (ui=0,fu=0)
+REPRO2 pixel(1,1): RTL got=F00F  texture.inc_exact_want=0000  saturating_16bit_want=F00F
+REPRO2 covered=120 pixels: RTL differs from texture.inc exact reference at 120 pixels; RTL differs from saturating 16-bit divider model at 0 pixels
+
+======================================================================
+END OF RESULTS
+======================================================================
