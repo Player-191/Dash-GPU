@@ -1,4 +1,8 @@
-# Dash-GPU v0.6 simulation
+# Dash-GPU — gaming-first FPGA GPU
+
+**Gaming first:** Dash-GPU is built to natively run real games (Quake 1/2/3 by
+v1.2); see [docs/ROADMAP.md](docs/ROADMAP.md). This README section still
+opens with the v0.6 summary, followed by v0.7/v0.8 development notes.
 
 ![Six simulated scenes](evidence/v0.6/scenes.svg)
 
@@ -20,7 +24,20 @@ Run `make test VERILATOR=verilator-cli` for the full verification suite.
 With the Verilator Python wheel use `VERILATOR=verilator-cli` everywhere
 below. [Test results and hashes](evidence/v0.6/results.txt)
 
-## v0.8 development • Programmable GPU architecture (in progress — core complete)
+## v0.9 development (in progress)
+
+- **Pipelined bilinear back end** — 12.155 → 4.391 cycles per covered pixel
+  (2.77×), bilinear fill 2.93 → 8.12 Mpx/s at 35.65 MHz; all tests bit-exact.
+- **Verification hardening** — 200-case randomized differential fuzz suite
+  (fuzz_test.cpp, 200/200 PASS after fixing a fragment-shader stale-output
+  bug); adversarial review findings fixed (clip clamps at large coords,
+  near-plane attribute saturation, uniform guards, PC-63 termination).
+- **Imported model demo** — Spot (CC0, 2,930 verts / 5,856 tris) via
+  tools/obj_import.py + tex_import.py, scene 11 (make demo11).
+- **Swarm design docs** — docs/competitor/pinedra.md, docs/design/v1_perf_plan.md,
+  v09_game_compat.md, docs/review/v08_review.md; roadmap in docs/ROADMAP.md.
+
+## v0.8 development • Programmable GPU architecture (core complete)
 
 - **Shader ISA and core** — `shader_core.sv`: 24-bit instructions (op, rd, ra,
   rb, rc), 64-entry program memory, 32 × 24-bit signed Q12.12 registers; ops

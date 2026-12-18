@@ -27,7 +27,7 @@ module dash_host(
  logic [23:0] color_r;
  logic [17:0] texbase_r;
  logic [3:0] alpha_r, texlog2_r;
- logic clear_r, smooth_r, texen_r, wrap_r, bil_r, blend_r, xform_r;
+ logic clear_r, smooth_r, texen_r, wrap_r, bil_r, blend_r, xform_r, clip_r;
  logic start_r, done_sticky;
  logic [9:0] rdx, rdy;
  logic [15:0] read_pixel_w;
@@ -58,7 +58,7 @@ module dash_host(
    .uw_a(uw[0]),.uw_b(uw[1]),.uw_c(uw[2]),
    .vw_a(vw[0]),.vw_b(vw[1]),.vw_c(vw[2]),
    .iw_a(iw[0]),.iw_b(iw[1]),.iw_c(iw[2]),
-   .xform_en(xform_r),.clip_en(1'b0),
+   .xform_en(xform_r),.clip_en(clip_r),
    .m00(mreg[0]),.m01(mreg[1]),.m02(mreg[2]),.m03(mreg[3]),
    .m10(mreg[4]),.m11(mreg[5]),.m12(mreg[6]),.m13(mreg[7]),
    .m20(mreg[8]),.m21(mreg[9]),.m22(mreg[10]),.m23(mreg[11]),
@@ -80,7 +80,7 @@ module dash_host(
    start_r<=1'b0;
    if(reset) begin
      done_sticky<=0; clear_r<=0; smooth_r<=0; texen_r<=0; wrap_r<=0; bil_r<=0; blend_r<=0;
-     xform_r<=0; alpha_r<=4'd15; texlog2_r<=0; texbase_r<=0; color_r<=0; rdx<=0; rdy<=0;
+     xform_r<=0; clip_r<=0; alpha_r<=4'd15; texlog2_r<=0; texbase_r<=0; color_r<=0; rdx<=0; rdy<=0;
      shptr<=0; shidx<=0; vsh_r<=0; fsh_r<=0; vsh_entry_r<=0; fsh_entry_r<=0;
    end else begin
      if(done) done_sticky<=1'b1;
@@ -91,7 +91,7 @@ module dash_host(
            wrap_r<=wdata[4]; bil_r<=wdata[5]; blend_r<=wdata[6]; xform_r<=wdata[7];
            alpha_r<=wdata[11:8]; texlog2_r<=wdata[15:12];
            vsh_r<=wdata[16]; fsh_r<=wdata[17];
-           vsh_entry_r<=wdata[23:18]; fsh_entry_r<=wdata[29:24];
+           vsh_entry_r<=wdata[23:18]; fsh_entry_r<=wdata[29:24]; clip_r<=wdata[31];
            if(wdata[0]) begin start_r<=1'b1; done_sticky<=1'b0; end
          end
          7'h04: color_r<=wdata[23:0];
@@ -122,7 +122,7 @@ module dash_host(
 
  always_comb begin
    case(addr)
-     7'h00: rdata={2'b0,fsh_entry_r,vsh_entry_r,fsh_r,vsh_r,texlog2_r,alpha_r,xform_r,blend_r,bil_r,wrap_r,texen_r,smooth_r,clear_r,1'b0};
+     7'h00: rdata={clip_r,1'b0,fsh_entry_r,vsh_entry_r,fsh_r,vsh_r,texlog2_r,alpha_r,xform_r,blend_r,bil_r,wrap_r,texen_r,smooth_r,clear_r,1'b0};
      7'h04: rdata={8'b0,color_r};
      7'h08: rdata={14'b0,texbase_r};
      7'h10: rdata={12'b0,vy[0],vx[0]};

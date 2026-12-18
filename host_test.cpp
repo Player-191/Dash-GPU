@@ -4,6 +4,7 @@
 #include <cstdint>
 Vdash_host h;
 void require(bool ok,const char* m){if(!ok){fprintf(stderr,"FAIL: %s\n",m);exit(1);}}
+int pack(int c){return ((c>>8)&0xf800)|((c>>5)&0x7e0)|((c>>3)&31);}
 void tick(){h.clk=1;h.eval();h.clk=0;h.eval();}
 void wr(int a,uint32_t v){h.wr=1;h.rd=0;h.addr=a;h.wdata=v;tick();h.wr=0;}
 uint32_t rdv(int a){h.wr=0;h.rd=1;h.addr=a;h.eval();return h.rdata;}
@@ -40,6 +41,19 @@ int main(){
   uint32_t ctl=rdv(0x00);
   require(((ctl>>8)&15)==15 && ((ctl>>3)&1)==0 && ((ctl>>2)&1)==0,"ctrl readback");
   require(wait_done(),"second done");
-  puts("PASS dash_host register bus: clear, triangle, status, readback");
+  // hardware transform + clipper through the bus: big triangle clipped to viewport
+  wr(0x04,0x101820); wr(0x00,0x3); require(wait_done(),"clear2");
+  long long m[16]={0}; m[0]=4096; m[5]=4096; m[14]=4096; m[15]=6144;
+  for(int i=0;i<16;i++) wr(0x50+i,(uint32_t)(m[i]&0x3FFFF));
+  long long v[9]={-4915,-3277,2048, 4915,-3277,819, 0,4096,1638};
+  for(int i=0;i<9;i++) wr(0x60+i,(uint32_t)(v[i]&0x3FFFF));
+  wr(0x04,0xff5028);
+  wr(0x00,0x80000F81u);
+  require(wait_done(),"clip draw done");
+  wr(0x40,120|(80<<10)); tick();
+  require((rdv(0x44)&0xffff)==pack(0xff5028),"clipped triangle centre");
+  wr(0x40,0|(0<<10)); tick();
+  require((rdv(0x44)&0xffff)==pack(0x101820),"clipped triangle corner clear");
+  puts("PASS dash_host register bus: clear, triangle, status, readback, xform+clip");
   return 0;
 }
