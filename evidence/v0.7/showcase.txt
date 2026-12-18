@@ -1,0 +1,9 @@
+Dash-GPU v0.7 development - courtyard showcase (scene 9), simulation only
+Verilator 5.054, g++ 12.2.0
+DASH_FRAMES=1 / make demo (scene 9): 80 frames, 720..799, 34.2s single core
+Scene: brick room, glass window, wooden door, checker floor, 64x18-quad
+striped torus (2,304 triangles, bilinear), two spinning textured cubes,
+a wooden crate stack, a magenta 4-bit-alpha pane and a textured glass
+pane, with a drifting camera; about 2,700 triangles per frame.
+Video: python3 reel9.py -> Dash-GPU-v0.7-showcase.mp4 (1440x810 H.264, 4 s)
+2fa44c8be87c95f66e43f53a717ed79e28d67cd10efc458b03c70c54d2e9239c  Dash-GPU-v0.7-showcase.mp4
