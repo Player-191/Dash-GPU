@@ -560,6 +560,70 @@ static void sc_multi(double t){
   }
 }
 
+// ---------- scene 9: textured courtyard showcase ----------
+static void sc_showcase(double t){
+  wipe(0x0b1024);
+  double yaw=0.16*sin(t*0.9), pitch=-0.30+0.03*sin(t);
+  M3 cam=m_mul(m_trans(0,0.44,6.5),m_mul(m_rotx(pitch),m_roty(yaw)));
+  // room shell: checker floor, brick back wall, side walls, glass window, wooden door
+  quad3(cam,{-14,-1.05,-3.2},{14,-1.05,-3.2},{30,-1.05,20},{-30,-1.05,20},{0,1,0},B_CHK64,64,0,224,224,0,1);
+  quad3(cam,{-7,-1.05,8.6},{7,-1.05,8.6},{7,4.0,8.6},{-7,4.0,8.6},{0,0,-1},B_WALL32,32,0,104,168,0,1);
+  quad3(cam,{-7,-1.05,-1.5},{-7,-1.05,8.6},{-7,4.0,8.6},{-7,4.0,-1.5},{1,0,0},B_WALL32,32,0,84,168,0,1);
+  quad3(cam,{7,-1.05,8.6},{7,-1.05,-1.5},{7,4.0,-1.5},{7,4.0,8.6},{-1,0,0},B_WALL32,32,0,84,168,0,1);
+  quad3(cam,{-2.4,0.2,8.55},{0.2,0.2,8.55},{0.2,2.8,8.55},{-2.4,2.8,8.55},{0,0,-1},B_GLASS32,32,0,32,32,0,1);
+  quad3(cam,{2.3,-1.05,8.55},{3.9,-1.05,8.55},{3.9,1.2,8.55},{2.3,1.2,8.55},{0,0,-1},B_WOOD32,32,0,32,32,0,1);
+  // spinning striped torus lying on the floor: 64 x 18 quads = 2,304 triangles
+  {
+    const int NU=64,NV=18; const double R=0.92,r=0.34;
+    double cx=-0.30, cy=-1.05+r, cz=1.30;
+    auto P=[&](int i,int j)->V3d{
+      double a=6.283185307179586*i/NU, b=6.283185307179586*j/NV;
+      double x=(R+r*cos(b))*cos(a), z=(R+r*cos(b))*sin(a), y=r*sin(b);
+      double c=cos(t), s=sin(t);
+      return {cx+x*c+z*s, cy+y, cz+z*c-x*s};
+    };
+    for(int i=0;i<NU;i++)for(int j=0;j<NV;j++){
+      V3d p0=P(i,j),p1=P(i+1,j),p2=P(i+1,j+1),p3=P(i,j+1);
+      V3d n=vcross(vsub(p1,p0),vsub(p3,p0));
+      if(vdot(m_dir(cam,vnorm(n)),LDIR)<0) n=vmul(n,-1.0);
+      double u0=128.0*i/NU,u1=128.0*(i+1)/NU,v0=64.0*j/NV,v1=64.0*(j+1)/NV;
+      quad3(cam,p0,p1,p2,p3,n,B_STRIPE32,32,u0,v0,u1,v1,1);
+    }
+  }
+  // two spinning cubes
+  M3 c1=m_mul(cam,m_mul(m_trans(1.95,-0.43,0.45),m_mul(m_roty(t*1.3),m_rotx(0.5))));
+  box(c1,0,0,0,0.62,0.62,0.62,B_PAINT32,32,1);
+  M3 c2=m_mul(cam,m_mul(m_trans(-2.55,-0.45,0.25),m_mul(m_roty(-t*0.9),m_rotx(0.3))));
+  box(c2,0,0,0,0.60,0.60,0.60,B_DOTS32,32,1);
+  // wooden crate stack
+  M3 cr=m_mul(cam,m_mul(m_trans(-4.35,-0.75,0.85),m_roty(0.35)));
+  box(cr,0,0,0,0.32,0.32,0.32,B_WOOD32,32,1);
+  M3 cr2=m_mul(cam,m_mul(m_trans(-4.30,-0.28,0.80),m_roty(0.9)));
+  box(cr2,0,0,0,0.18,0.18,0.18,B_WOOD32,32,1);
+  // translucent overlays: coloured pane + textured glass pane
+  auto solidPane=[&](double cx,double cy,double hw,double hh,double ang,int z,int col,int alpha){
+    double c=cos(ang), s=sin(ang);
+    auto rot=[&](double x,double y){return std::pair<int,int>{int(lround(cx+x*c-y*s)),int(lround(cy+x*s+y*c))};};
+    auto p0=rot(-hw,-hh),p1=rot(hw,-hh),p2=rot(hw,hh),p3=rot(-hw,hh);
+    SV A{p0.first,p0.second,z,255,0,0,2.0},Bv{p1.first,p1.second,z,255,0,0,2.0};
+    SV C{p2.first,p2.second,z,255,0,0,2.0},D{p3.first,p3.second,z,255,0,0,2.0};
+    emit_solid(col,A,Bv,C,1,alpha); emit_solid(col,A,C,D,1,alpha);
+  };
+  solidPane(50,44,32,16,0.25+0.2*sin(t*1.1),1700,0xb040d0,5);
+  {
+    double hw=34, hh=19, ang=0.22*sin(t*1.3);
+    double cx=188+10*sin(t*0.7), cy=44+4*cos(t*0.9);
+    double c=cos(ang),s=sin(ang);
+    auto rot=[&](double x,double y,double u,double v){
+      double rx=x*c-y*s, ry=x*s+y*c;
+      return SV{int(lround(cx+rx)),int(lround(cy+ry)),1500,255,u,v,2.0};
+    };
+    SV A=rot(-hw,-hh,0,0),Bv=rot(hw,-hh,32,0),C=rot(hw,hh,32,32),D=rot(-hw,hh,0,32);
+    DrawT d{B_GLASS32,5,1,1,1,5};
+    emit_tex(A,Bv,C,d); emit_tex(A,C,D,d);
+  }
+}
+
 static void demo_scene(int id,double t){
   switch(id){
     case 0: sc_cube(t); break;
@@ -571,10 +635,11 @@ static void demo_scene(int id,double t){
     case 6: sc_torus(t); break;
     case 7: sc_overdraw(t); break;
     case 8: sc_multi(t); break;
+    case 9: sc_showcase(t); break;
   }
 }
 int main(int argc,char** argv){
-  require(argc==2,"supply scene index 0..8");
+  require(argc==2,"supply scene index 0..9");
   int id=std::atoi(argv[1]);
   demo_init();
   g.reset=1;tick();g.reset=0;
