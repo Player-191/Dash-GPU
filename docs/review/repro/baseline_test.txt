@@ -1,0 +1,20 @@
+PASS 255 triangles, 1266954 accepted pixels
+PASS 65536 read addresses and 38400 post-reset pixels
+PASS depth order, ties, pipeline drain, far plane, depth clear
+PASS 36 cube orientations x two face orders
+PASS 153600 crossing samples including winding, depth ties and light ramp
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+PASS parameter resolution clear, clipping and wide untextured draw
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+PASS dash_host register bus: clear, triangle, status, readback
+PASS xform: 16 random MVP triangles match fixed-point model, max float error 0.50 px
+PASS shaders: vertex shader geometry, shader light, fragment pass/tint/invert, textured fragment
+PASS clip: trivial accept identical to unclipped transform
+  viewport clip: mismatches=39 boundary=786
+PASS clip: viewport rectangle clip matches reference within edge tolerance
+  near clip: mismatches=82 boundary=710
+PASS clip: homogeneous near-plane clip matches reference within edge tolerance
+PASS clip: fully outside triangle produces no pixels
+PASS parameter resolution clear, clipping and wide untextured draw
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+EXIT:0

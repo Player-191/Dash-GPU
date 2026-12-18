@@ -1,0 +1,104 @@
+=== build notes ===
+clip_adv / shader_core / clip1280 built fresh with verilator-cli against /workspace/swarm/review/repo sources
+gpu_adv/gpu_vshclip linked against repo obj_sh Verilated model; gpu720_wrap linked against repo obj720 model; host_adv linked against obj_host; raster_adv linked against obj_dir/Vraster
+
+=== gpu_adv (FSH stale) ===
+FSH light vs fixed: mismatches=3752 / 38400
+  (24,20): fixed=0020 fsh=0000
+  (27,20): fixed=0841 fsh=0020
+  (30,20): fixed=0861 fsh=0841
+  (33,20): fixed=1082 fsh=0861
+  (37,20): fixed=10a2 fsh=1082
+  (40,20): fixed=18c3 fsh=10a2
+  (43,20): fixed=18e3 fsh=18c3
+  (46,20): fixed=2104 fsh=18e3
+  (49,20): fixed=2124 fsh=2104
+  (52,20): fixed=2945 fsh=2124
+  (55,20): fixed=2965 fsh=2945
+  (58,20): fixed=3186 fsh=2965
+row y=50 x=30..50 fixed: 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4
+row y=50 x=30..50 fsh  : 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4
+row y=50 x=51..71 fsh  : 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 10c4 0000
+unique colours fsh=65 (fixed=65)
+
+=== gpu_vshclip (vsh+clip combined) ===
+vsh+clip vs fixed+clip (held): mismatches=0 drawnA=17400 drawnB=17400
+vsh+clip vs fixed+clip (deasserted): mismatches=0
+
+=== gpu720_wrap (full 1280x720 GPU clip wrap) ===
+draw pixels=22480 bbox=(178,80)-(1131,638) (expected 0: true screen x ~16,777,xxx outside 1280 viewport)
+
+=== clip_adv attr wrap case (A,B,C near clip) ===
+cycles=16 done=1 busy=0 ntri=2
+tri 0:
+  v0 xy=(120,80) attr light=0 depth=0 iw=255 vw=255 uw=0
+  v1 xy=(60,60) attr light=63623 depth=32775 iw=255 vw=34943 uw=32775
+  v2 xy=(110,47) attr light=63623 depth=32775 iw=255 vw=32775 uw=32775
+tri 1:
+  v0 xy=(120,80) attr light=0 depth=0 iw=255 vw=255 uw=0
+  v1 xy=(110,47) attr light=63623 depth=32775 iw=255 vw=32775 uw=32775
+  v2 xy=(126,78) attr light=0 depth=0 iw=255 vw=0 uw=0
+
+=== clip_adv 12-triangle viewport case ===
+cycles=22 done=1 busy=0 ntri=12
+tri 0:
+  v0 xy=(0,159) attr light=0 depth=0 iw=0 vw=0 uw=0
+
+=== clip1280 direct (fresh build W=1280,H=720) ===
+cycles=12 done=1 busy=0 ntri=1
+
+=== shader_adv ===
+after u28..u31: o0=123456 o1=234567 o2=345678 o3=0abcde o4=000000
+u20..22 before start, in0=444444: o0=444444 o1=000000 o2=000000
+program rewrite while busy: done=1 after ~6 cycles (unmodified would be 10)
+uniform write u4 while busy: done=1 o0=002000 (expected 000000 if old R16=0, 002000 if updated to 8192)
+u20 (out of range) during busy -> o0=222222 (in0 was 111111)
+start while busy: done=1 cycles=11 (if ignored ~12; if restarted ~3)
+HALT at pc63: done=1 cycles=1
+NOP pc63 wraps to HALT pc0: done=1 cycles=2
+
+=== host_adv ===
+CTRL write=15af9afe read=15af9afe MATCH
+matrix/object readback mismatches=0
+shptr set 3e read 3e
+after prog write shptr read 3f
+shidx write 1f read 1f (valid range 0..19)
+CTRL read with rd=0: 15af9afe
+
+=== raster_adv ===
+case 1 ok pixels=2094081 ref=2094081
+case 2 ok pixels=2096128 ref=2096128
+case 3 ok pixels=1 ref=1
+case 4 ok pixels=2047 ref=2047
+case 5 ok pixels=2094080 ref=2094080
+case 6 ok pixels=0 ref=0
+PASS raster 11-bit extreme tests: 6 cases, 6286337 pixels
+
+=== fresh obj720 gpu720_wrap re-run ===
+draw pixels=22480 bbox=(178,80)-(1131,638)
+
+=== clip1280 with coordinates ===
+cycles=12 done=1 busy=0 ntri=1
+tri 0: (199,641) (699,360) (1174,79)
+
+=== baseline test summary ===
+PASS 255 triangles, 1266954 accepted pixels
+PASS 65536 read addresses and 38400 post-reset pixels
+PASS depth order, ties, pipeline drain, far plane, depth clear
+PASS 36 cube orientations x two face orders
+PASS 153600 crossing samples including winding, depth ties and light ramp
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+PASS parameter resolution clear, clipping and wide untextured draw
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+PASS dash_host register bus: clear, triangle, status, readback
+PASS xform: 16 random MVP triangles match fixed-point model, max float error 0.50 px
+PASS shaders: vertex shader geometry, shader light, fragment pass/tint/invert, textured fragment
+PASS clip: trivial accept identical to unclipped transform
+  viewport clip: mismatches=39 boundary=786
+PASS clip: viewport rectangle clip matches reference within edge tolerance
+  near clip: mismatches=82 boundary=710
+PASS clip: homogeneous near-plane clip matches reference within edge tolerance
+PASS clip: fully outside triangle produces no pixels
+PASS parameter resolution clear, clipping and wide untextured draw
+PASS texture nearest, bilinear, wrap, clamp, alpha and 16-bit depth
+EXIT:0
